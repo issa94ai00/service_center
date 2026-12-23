@@ -2,7 +2,9 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Central\Subscription;
 use App\Models\Central\Tenant;
+use App\Services\SubscriptionService;
 use App\Tenancy\Tenancy;
 use Closure;
 use Illuminate\Http\Request;
@@ -18,7 +20,10 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class IdentifyTenant
 {
-    public function __construct(private readonly Tenancy $tenancy) {}
+    public function __construct(
+        private readonly Tenancy $tenancy,
+        private readonly SubscriptionService $subscriptions,
+    ) {}
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -75,8 +80,20 @@ class IdentifyTenant
             return $this->deny($request, Response::HTTP_SERVICE_UNAVAILABLE, 'المتجر في صيانة مؤقتة لقاعدة البيانات. يرجى المحاولة بعد دقائق.', $tenant);
         }
 
-        if ($tenant->isExpired()) {
-            return $this->deny($request, Response::HTTP_PAYMENT_REQUIRED, 'انتهى اشتراك هذا المتجر. يرجى التواصل مع الدعم الفني للتجديد.', $tenant);
+        // Shops with a subscription row are judged by its state; legacy shops still by expiry date.
+        $subscriptionStatus = $this->subscriptions->currentStatus($tenant);
+        $lapsed = $subscriptionStatus === null
+            ? $tenant->isExpired()
+            : ! in_array($subscriptionStatus, Subscription::ACCESS_STATUSES, true);
+
+        if ($lapsed) {
+            return $this->deny(
+                $request,
+                Response::HTTP_PAYMENT_REQUIRED,
+                'انتهى اشتراك هذا المتجر. يرجى التواصل مع الدعم الفني للتجديد.',
+                $tenant,
+                'subscription_required',
+            );
         }
 
         if ($request->is('api/admin', 'api/admin/*', 'api/public/*')) {
@@ -85,13 +102,23 @@ class IdentifyTenant
 
         $this->tenancy->initialize($tenant);
 
-        return $next($request);
+        $response = $next($request);
+
+        if ($subscriptionStatus === Subscription::STATUS_GRACE_PERIOD) {
+            $response->headers->set('X-Subscription-State', Subscription::STATUS_GRACE_PERIOD);
+        }
+
+        return $response;
     }
 
-    private function deny(Request $request, int $status, string $message, ?Tenant $tenant = null): Response
+    private function deny(Request $request, int $status, string $message, ?Tenant $tenant = null, ?string $code = null): Response
     {
         if ($request->is('api/*') || $request->expectsJson()) {
-            return response()->json(['message' => $message, 'tenant_status' => $status], $status);
+            return response()->json(array_filter([
+                'message' => $message,
+                'code' => $code,
+                'tenant_status' => $status,
+            ], fn ($value) => $value !== null), $status);
         }
 
         return response()->view('tenancy.unavailable', [

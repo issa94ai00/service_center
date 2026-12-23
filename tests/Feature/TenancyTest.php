@@ -333,4 +333,48 @@ class TenancyTest extends TestCase
 
         $this->get('http://repair.test/')->assertSee('"signup":{"trialDays":14}', false);
     }
+
+    public function test_a_lapsed_subscription_keeps_access_in_grace_then_closes(): void
+    {
+        $tenant = $this->tenant(['expires_at' => now()->subDay()->toDateString()]);
+        app(\App\Services\SubscriptionService::class)->ensureSubscription($tenant);
+
+        $this->getJson('http://alnour.repair.test/api/user')
+            ->assertUnauthorized()
+            ->assertHeader('X-Subscription-State', 'grace_period');
+
+        \App\Models\Central\Subscription::query()->update(['period_ends_at' => now()->subDays(8)]);
+
+        $this->getJson('http://alnour.repair.test/api/user')
+            ->assertStatus(402)
+            ->assertJsonPath('code', 'subscription_required');
+    }
+
+    public function test_scheduled_run_persists_grace_then_suspension(): void
+    {
+        $tenant = $this->tenant(['expires_at' => now()->subDays(2)->toDateString()]);
+        $subscription = app(\App\Services\SubscriptionService::class)->ensureSubscription($tenant);
+
+        $this->artisan('subscriptions:process')->assertSuccessful();
+        $this->assertSame('grace_period', $subscription->fresh()->status);
+        $this->assertNotNull($subscription->fresh()->grace_ends_at);
+
+        $subscription->fresh()->update([
+            'period_ends_at' => now()->subDays(10),
+            'grace_ends_at' => now()->subDay(),
+        ]);
+
+        $this->artisan('subscriptions:process')->assertSuccessful();
+        $this->assertSame('suspended', $subscription->fresh()->status);
+    }
+
+    public function test_remaining_trial_days_round_up(): void
+    {
+        $trial = new \App\Models\Central\Subscription([
+            'status' => 'trialing',
+            'trial_ends_at' => now()->addDays(3),
+        ]);
+
+        $this->assertSame(3, app(\App\Services\SubscriptionService::class)->getRemainingTrialDays($trial));
+    }
 }

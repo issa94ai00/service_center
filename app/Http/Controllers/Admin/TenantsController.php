@@ -6,10 +6,12 @@ use App\Backups\BackupService;
 use App\Http\Controllers\Controller;
 use App\Models\Central\Backup;
 use App\Models\Central\Tenant;
+use App\Services\SubscriptionService;
 use App\Tenancy\Tenancy;
 use App\Tenancy\TenantManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
@@ -110,7 +112,7 @@ class TenantsController extends Controller
         return response()->json(['data' => $this->present($tenant)], 201);
     }
 
-    public function update(Request $request, Tenant $tenant): JsonResponse
+    public function update(Request $request, Tenant $tenant, SubscriptionService $subscriptions): JsonResponse
     {
         $data = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:120'],
@@ -131,6 +133,13 @@ class TenantsController extends Controller
         }
 
         $tenant->update($data);
+
+        if (array_key_exists('expires_at', $data)) {
+            $subscriptions->syncExpiry(
+                $tenant->refresh(),
+                $data['expires_at'] ? Carbon::parse($data['expires_at'])->endOfDay() : null,
+            );
+        }
 
         return $this->show($tenant->refresh());
     }
@@ -246,6 +255,7 @@ class TenantsController extends Controller
             'source' => $tenant->source,
             'is_expired' => $tenant->isExpired(),
             'is_accessible' => $tenant->isAccessible(),
+            'subscription_status' => app(SubscriptionService::class)->currentStatus($tenant),
             'plan' => $tenant->plan,
             'expires_at' => $tenant->expires_at?->toDateString(),
             'owner_name' => $tenant->owner_name,

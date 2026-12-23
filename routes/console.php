@@ -14,6 +14,10 @@ Artisan::command('inspire', function () {
 if (config('tenancy.enabled')) {
     Schedule::command('tenants:certificate --pending')->hourly()->withoutOverlapping();
 
+    // Persist trial/period lapses into grace and grace exhaustion into suspension. Access is
+    // already decided by the dates; this keeps stored states and admin screens current.
+    Schedule::command('subscriptions:process')->dailyAt('00:10')->onOneServer()->withoutOverlapping();
+
     // Nightly backups of every database, then thin them out (config/backups.php).
     if (config('backups.schedule.enabled')) {
         Schedule::command('backups:run --trigger=scheduled')

@@ -3,6 +3,7 @@
 namespace App\Tenancy;
 
 use App\Models\Central\Tenant;
+use App\Services\SubscriptionService;
 use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\SystemConfigSeeder;
@@ -21,7 +22,10 @@ use Throwable;
  */
 class TenantManager
 {
-    public function __construct(private readonly Tenancy $tenancy) {}
+    public function __construct(
+        private readonly Tenancy $tenancy,
+        private readonly SubscriptionService $subscriptions,
+    ) {}
 
     /**
      * Provision a new shop. Rolls back (database dropped, registry row removed)
@@ -87,6 +91,8 @@ class TenantManager
             if (! empty($data['features'])) {
                 $this->setFeatures($tenant, $data['features']);
             }
+
+            $this->subscriptions->ensureSubscription($tenant);
         } catch (Throwable $e) {
             if ($databaseCreated) {
                 $this->dropDatabase($tenant->database);
@@ -123,6 +129,7 @@ class TenantManager
         ] + $attributes);
 
         $this->migrate($tenant);
+        $this->subscriptions->ensureSubscription($tenant);
         $this->issueCertificate($tenant);
 
         return $tenant->refresh();
