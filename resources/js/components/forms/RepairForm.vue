@@ -152,11 +152,9 @@
                 <p v-if="errors.reported_issue" class="mt-1 text-xs text-red-600">{{ errors.reported_issue }}</p>
             </Field>
 
-            <!-- 30-Sec Fast Intake: Lock Pattern & Functional Pre-Inspection -->
-            <RepairDeviceIntakeCard
-                :initial-notes="form.notes"
-                @update="onIntakeCardUpdate"
-            />
+            <!-- القفل والفحص السريع: يُحفظان وسوماً داخل الملاحظات الداخلية، فيُقرآن
+                 منها عند التعديل ويُستبدلان عند الحفظ بدل أن يتكرّرا. -->
+            <RepairDeviceIntakeCard v-model="intake" />
 
             <Field label="ملاحظات داخلية (لا تظهر للعميل على الإيصال)">
                 <textarea
@@ -416,6 +414,7 @@ import { usePermissions } from '../../composables/usePermissions';
 import { paymentMethodLabel } from '../../constants/paymentMethods';
 import { REPAIR_STATUSES } from '../../constants/repairStatus';
 import { apiFieldErrors, apiMessage, formatMoney, formatPercent, nowLocalInput, toDateTimeInput, toLatinDigits } from '../../utils/format';
+import { mergeIntake, parseIntake } from '../../utils/intakeNotes';
 
 const props = defineProps({
     repair: { type: Object, default: null },
@@ -443,10 +442,10 @@ const customTypeInput = ref(null);
 const account = ref(null);
 const accountLoading = ref(false);
 
-const intakeSummary = ref('');
-function onIntakeCardUpdate(data) {
-    intakeSummary.value = data?.formattedSummary || '';
-}
+// The intake tags are lifted out of the saved notes: the card edits them, the
+// notes box shows only what was typed by hand, and saving joins the two again.
+const savedIntake = parseIntake(props.repair?.notes ?? '');
+const intake = reactive(savedIntake.intake);
 
 const technicians = ref([]);
 
@@ -460,7 +459,7 @@ const form = reactive({
     serial_number: props.repair?.serial_number ?? '',
     accessories: props.repair?.accessories ?? '',
     reported_issue: props.repair?.reported_issue ?? '',
-    notes: props.repair?.notes ?? '',
+    notes: savedIntake.rest,
     estimated_cost: props.repair?.estimated_cost ?? '',
     final_cost: props.repair?.final_cost ?? '',
     status: props.repair?.status ?? 'RECEIVED',
@@ -655,10 +654,7 @@ async function submit() {
 
     loading.value = true;
     try {
-        let mergedNotes = (form.notes || '').trim();
-        if (intakeSummary.value && !mergedNotes.includes(intakeSummary.value)) {
-            mergedNotes = mergedNotes ? `${mergedNotes}\n${intakeSummary.value}` : intakeSummary.value;
-        }
+        const mergedNotes = mergeIntake(form.notes, intake);
 
         const payload = {
             ...form,

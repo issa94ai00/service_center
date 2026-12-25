@@ -1,307 +1,320 @@
 <template>
-    <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
-        <!-- Header & Mode Toggle -->
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-3">
-            <div class="flex items-center gap-2">
-                <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-100 text-blue-700 text-sm">
-                    🔒
-                </span>
+    <section class="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-4" aria-labelledby="intake-title">
+        <!-- العنوان وما سُجِّل حتى الآن: من يراجع النموذج قبل الحفظ يعرف من سطر
+             واحد هل وُثِّق القفل وكم بنداً فُحص، دون أن يقرأ البطاقة كلّها. -->
+        <header class="flex flex-wrap items-start justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-base text-blue-700" aria-hidden="true">🔒</span>
                 <div>
-                    <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wide">
-                        قفل الجهاز والفحص السريع (30-Sec Intake)
-                    </h4>
-                    <p class="text-[11px] text-slate-500">حماية حقوق المحل والعميل وتوثيق حالة الاستلام</p>
+                    <h4 id="intake-title" class="text-sm font-bold text-slate-900">قفل الجهاز والفحص السريع</h4>
+                    <p class="text-[11px] text-slate-500">يوثّق حالة الجهاز لحظة الاستلام ويحمي المحل والعميل معاً</p>
+                </div>
+            </div>
+            <div class="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                <span class="rounded-full px-2.5 py-1" :class="lockChip.cls">{{ lockChip.text }}</span>
+                <span class="rounded-full px-2.5 py-1" :class="checkChip.cls">{{ checkChip.text }}</span>
+            </div>
+        </header>
+
+        <!-- ------------------------------------------------------------ the lock -->
+        <div class="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="text-xs font-bold text-slate-700">قفل الشاشة</p>
+                <div class="grid grid-cols-4 rounded-lg bg-slate-100 p-0.5 text-xs font-medium" role="group" aria-label="نوع قفل الشاشة">
+                    <button v-for="option in LOCK_TYPES" :key="option.value" type="button"
+                        class="rounded-md px-2.5 py-1.5 transition"
+                        :class="model.lockType === option.value ? 'bg-white font-bold text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                        :aria-pressed="model.lockType === option.value"
+                        @click="setLockType(option.value)">{{ option.label }}</button>
                 </div>
             </div>
 
-            <!-- Lock Mode Selector -->
-            <div class="flex rounded-lg bg-slate-200/80 p-0.5 text-xs font-medium">
-                <button
-                    type="button"
-                    class="px-2.5 py-1 rounded-md transition-all"
-                    :class="lockType === 'pattern' ? 'bg-white text-blue-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'"
-                    @click="setLockType('pattern')"
-                >
-                    رسم النمط
-                </button>
-                <button
-                    type="button"
-                    class="px-2.5 py-1 rounded-md transition-all"
-                    :class="lockType === 'pin' ? 'bg-white text-blue-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'"
-                    @click="setLockType('pin')"
-                >
-                    رمز PIN
-                </button>
-                <button
-                    type="button"
-                    class="px-2.5 py-1 rounded-md transition-all"
-                    :class="lockType === 'none' ? 'bg-white text-blue-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'"
-                    @click="setLockType('none')"
-                >
-                    بدون قفل
-                </button>
-            </div>
-        </div>
-
-        <!-- 1. Lock Capture Canvas -->
-        <div v-if="lockType === 'pattern'" class="grid sm:grid-cols-2 gap-4 items-center bg-white p-3.5 rounded-xl border border-slate-200">
-            <!-- 9-Dot Canvas Container -->
-            <div class="flex flex-col items-center">
-                <div class="relative w-48 h-48 rounded-2xl bg-slate-900 p-4 shadow-inner flex flex-col justify-between select-none touch-none">
-                    <!-- SVG Connecting Lines -->
-                    <svg class="absolute inset-0 w-full h-full pointer-events-none z-10">
-                        <line
-                            v-for="(seg, idx) in patternSegments"
-                            :key="idx"
-                            :x1="seg.x1"
-                            :y1="seg.y1"
-                            :x2="seg.x2"
-                            :y2="seg.y2"
-                            stroke="#06b6d4"
-                            stroke-width="4"
-                            stroke-linecap="round"
-                            stroke-opacity="0.9"
-                        />
-                    </svg>
-
-                    <!-- 3x3 Dot Grid -->
-                    <div class="grid grid-cols-3 gap-6 w-full h-full relative z-20">
-                        <button
-                            v-for="dot in 9"
-                            :key="dot"
-                            type="button"
-                            @click="selectDot(dot)"
-                            class="m-auto flex h-9 w-9 items-center justify-center rounded-full transition-transform active:scale-90"
-                            :class="patternSequence.includes(dot)
-                                ? 'bg-cyan-400 text-slate-950 font-bold ring-4 ring-cyan-400/30 scale-110'
-                                : 'bg-slate-700 text-slate-400 hover:bg-slate-600'"
-                        >
-                            <span class="text-[10px] font-mono">{{ dot }}</span>
-                        </button>
-                    </div>
-                </div>
-
-                <div class="flex items-center gap-2 mt-2">
-                    <button
-                        type="button"
-                        v-if="patternSequence.length"
-                        @click="clearPattern"
-                        class="text-xs text-rose-600 hover:text-rose-700 font-medium py-1 px-2 rounded hover:bg-rose-50 transition-colors"
+            <!-- النمط: يُرسم بالسحب كما يفعل العميل على جهازه، أو بالنقر نقطةً
+                 نقطة. الأرقام على النقاط هي ترتيب المرور لا رقم النقطة: هذا ما
+                 يحتاجه الفنّي ليفتح الجهاز من أوّل محاولة. -->
+            <div v-if="model.lockType === 'pattern'" class="grid items-center gap-4 sm:grid-cols-[auto_1fr]">
+                <div class="mx-auto">
+                    <svg
+                        ref="pad"
+                        viewBox="0 0 300 300"
+                        class="h-56 w-56 touch-none select-none rounded-2xl bg-slate-900 shadow-inner"
+                        role="application"
+                        aria-label="لوحة رسم نمط القفل"
+                        @pointerdown="onPointerDown"
+                        @pointermove="onPointerMove"
+                        @pointerup="onPointerUp"
+                        @pointercancel="onPointerUp"
                     >
-                        مسح النمط (إعادة)
-                    </button>
+                        <polyline v-if="model.pattern.length > 1" :points="patternPoints" fill="none" stroke="#22d3ee"
+                            stroke-width="9" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.85" />
+                        <line v-if="dragging && cursor && model.pattern.length" :x1="pos(last).x" :y1="pos(last).y" :x2="cursor.x" :y2="cursor.y"
+                            stroke="#22d3ee" stroke-width="6" stroke-linecap="round" stroke-opacity="0.45" />
+                        <g v-for="dot in 9" :key="dot">
+                            <circle :cx="pos(dot).x" :cy="pos(dot).y" r="34" fill="transparent" />
+                            <circle v-if="model.pattern[0] === dot" :cx="pos(dot).x" :cy="pos(dot).y" r="30" fill="none"
+                                stroke="#34d399" stroke-width="4" />
+                            <circle :cx="pos(dot).x" :cy="pos(dot).y" :r="order(dot) ? 22 : 13"
+                                :fill="order(dot) ? '#22d3ee' : '#475569'" class="transition-all duration-100" />
+                            <text v-if="order(dot)" :x="pos(dot).x" :y="pos(dot).y" dy="0.35em" text-anchor="middle"
+                                class="pointer-events-none fill-slate-950 text-[22px] font-bold">{{ order(dot) }}</text>
+                        </g>
+                    </svg>
                 </div>
-            </div>
 
-            <!-- Pattern Explanation & Result -->
-            <div class="space-y-3 text-xs">
-                <p class="text-slate-600 leading-relaxed">
-                    انقر على أرقام النقاط بالترتيب لرسم نمط شاشة العميل لتسهيل فحص الجهاز على الفني دون تأخير.
-                </p>
-                <div class="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                    <span class="text-slate-400 block mb-1 font-mono text-[11px]">تسلسل النقاط المحفوظ:</span>
-                    <span v-if="patternSequence.length" class="font-mono text-cyan-700 font-bold text-sm tracking-wider" dir="ltr">
-                        {{ patternSequence.join(' ➔ ') }}
-                    </span>
-                    <span v-else class="text-slate-400 italic">لم يتم رسم النمط بعد</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- 2. PIN Input -->
-        <div v-else-if="lockType === 'pin'" class="bg-white p-3.5 rounded-xl border border-slate-200 space-y-2">
-            <label class="block text-xs font-semibold text-slate-700">رمز المرور أو الـ PIN</label>
-            <div class="max-w-xs">
-                <input
-                    v-model.trim="pinCode"
-                    type="text"
-                    dir="ltr"
-                    maxlength="30"
-                    placeholder="مثال: 1234 أو 0000"
-                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tracking-widest text-left focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    @input="updateSummary"
-                />
-            </div>
-        </div>
-
-        <!-- 3. Pre-Inspection Functional Checklist -->
-        <div class="space-y-2.5">
-            <div class="flex items-center justify-between">
-                <label class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                    <span>📋</span>
-                    <span>فحص الوظائف والعيوب المسبقة:</span>
-                </label>
-                <button
-                    type="button"
-                    @click="markAllOk"
-                    class="text-xs font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2.5 py-1 rounded-lg transition-colors"
-                >
-                    ✓ الكل سليم (تسجيل سريع)
-                </button>
-            </div>
-
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <div
-                    v-for="item in checkItems"
-                    :key="item.key"
-                    class="p-2.5 rounded-xl border bg-white transition-all space-y-1.5"
-                    :class="getItemBorderClass(item.status)"
-                >
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs font-semibold text-slate-800">{{ item.label }}</span>
-                        <span class="text-[10px] font-bold" :class="getStatusBadgeClass(item.status)">
-                            {{ getStatusLabel(item.status) }}
+                <div class="space-y-2.5 text-xs">
+                    <p class="leading-relaxed text-slate-600">
+                        اسحب إصبعك على النقاط كما يفتح العميل جهازه، أو انقرها بالترتيب.
+                        <span class="text-emerald-700">الحلقة الخضراء</span> نقطة البداية.
+                    </p>
+                    <div class="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                        <span class="mb-1 block text-[11px] text-slate-400">الترتيب المسجَّل</span>
+                        <span v-if="model.pattern.length" class="font-mono text-sm font-bold tracking-wider text-cyan-700" dir="ltr">
+                            {{ model.pattern.join(' → ') }}
                         </span>
+                        <span v-else class="italic text-slate-400">لم يُرسم بعد</span>
                     </div>
+                    <p v-if="model.pattern.length && model.pattern.length < 4" class="text-amber-700">
+                        أنماط الهواتف 4 نقاط على الأقل — تأكّد من النمط مع العميل.
+                    </p>
+                    <div class="flex gap-2">
+                        <button type="button" :disabled="!model.pattern.length"
+                            class="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-40"
+                            @click="undoDot">↶ تراجع</button>
+                        <button type="button" :disabled="!model.pattern.length"
+                            class="rounded-lg border border-rose-200 px-3 py-1.5 font-medium text-rose-600 transition hover:bg-rose-50 disabled:opacity-40"
+                            @click="clearPattern">مسح</button>
+                    </div>
+                </div>
+            </div>
 
-                    <!-- Cycle Status Buttons -->
-                    <div class="flex gap-1 pt-0.5">
-                        <button
-                            v-for="st in ['ok', 'broken', 'untested']"
-                            :key="st"
-                            type="button"
-                            @click="setItemStatus(item, st)"
-                            class="flex-1 py-1 rounded text-[10px] font-medium transition-colors border"
-                            :class="item.status === st ? getSelectedStatusBtn(st) : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'"
-                        >
-                            {{ st === 'ok' ? 'سليم' : st === 'broken' ? 'عاطل' : 'لم يُفحص' }}
-                        </button>
+            <div v-else-if="model.lockType === 'pin' || model.lockType === 'password'" class="max-w-sm">
+                <label :for="secretId" class="mb-1 block text-xs font-semibold text-slate-700">
+                    {{ model.lockType === 'pin' ? 'رمز PIN' : 'كلمة المرور' }}
+                </label>
+                <div class="relative">
+                    <input
+                        :id="secretId"
+                        :value="model.lockType === 'pin' ? model.pin : model.password"
+                        :type="revealed ? 'text' : 'password'"
+                        :inputmode="model.lockType === 'pin' ? 'numeric' : 'text'"
+                        dir="ltr"
+                        maxlength="30"
+                        autocomplete="off"
+                        autocapitalize="off"
+                        spellcheck="false"
+                        :placeholder="model.lockType === 'pin' ? '1234' : ''"
+                        class="w-full rounded-lg border border-slate-300 py-2 pe-3 ps-16 text-left font-mono text-base tracking-widest focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                        @input="onSecretInput"
+                    />
+                    <!-- العميل واقف أمام الشاشة: الرمز يُخفى بنقرة بعد التأكّد منه. -->
+                    <button type="button" class="absolute inset-y-0 left-0 px-3 text-xs font-medium text-slate-500 hover:text-slate-800"
+                        @click="revealed = !revealed">{{ revealed ? 'إخفاء' : 'إظهار' }}</button>
+                </div>
+                <p class="mt-1 text-[11px] text-slate-400">يُحفظ في الملاحظات الداخلية فقط، ولا يُطبع على إيصال العميل.</p>
+            </div>
+
+            <p v-else class="text-xs text-slate-500">الجهاز بلا قفل، أو لم يُعطِ العميل الرمز.</p>
+        </div>
+
+        <!-- ---------------------------------------------------------- the checks -->
+        <div class="space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="text-xs font-bold text-slate-700">فحص الوظائف والعيوب المسبقة</p>
+                <div class="flex gap-1.5">
+                    <!-- الفحص في ثلاثين ثانية: يُعلَّم العاطل أولاً، ثم زرّ واحد للباقي. -->
+                    <button type="button" :disabled="!untestedCount"
+                        class="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-40"
+                        @click="markRestOk">✓ {{ brokenCount ? 'الباقي سليم' : 'الكل سليم' }}</button>
+                    <button type="button" :disabled="checkedCount === 0"
+                        class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-40"
+                        @click="resetChecks">إعادة</button>
+                </div>
+            </div>
+
+            <div class="h-1.5 overflow-hidden rounded-full bg-slate-200" role="progressbar" :aria-valuenow="checkedCount" aria-valuemin="0" :aria-valuemax="CHECK_ITEMS.length">
+                <div class="flex h-full transition-all duration-300">
+                    <div class="bg-emerald-500" :style="{ width: `${(okCount / CHECK_ITEMS.length) * 100}%` }"></div>
+                    <div class="bg-rose-500" :style="{ width: `${(brokenCount / CHECK_ITEMS.length) * 100}%` }"></div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div v-for="item in CHECK_ITEMS" :key="item.key"
+                    class="rounded-xl border bg-white p-2 transition"
+                    :class="tileClass(model.checks[item.key])">
+                    <p class="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                        <span aria-hidden="true">{{ item.icon }}</span>
+                        <span class="truncate">{{ item.label }}</span>
+                    </p>
+                    <!-- نقرة على الخيار المختار تعيده «لم يُفحص»: تصحيح الخطأ لا يحتاج زرّاً ثالثاً. -->
+                    <div class="mt-2 grid grid-cols-2 gap-1" role="group" :aria-label="item.label">
+                        <button type="button" class="rounded-md border py-1.5 text-[11px] font-semibold transition"
+                            :class="model.checks[item.key] === 'ok' ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-200 bg-slate-50 text-slate-500 hover:border-emerald-300 hover:text-emerald-700'"
+                            :aria-pressed="model.checks[item.key] === 'ok'"
+                            @click="toggleCheck(item.key, 'ok')">✓ سليم</button>
+                        <button type="button" class="rounded-md border py-1.5 text-[11px] font-semibold transition"
+                            :class="model.checks[item.key] === 'broken' ? 'border-rose-600 bg-rose-600 text-white' : 'border-slate-200 bg-slate-50 text-slate-500 hover:border-rose-300 hover:text-rose-700'"
+                            :aria-pressed="model.checks[item.key] === 'broken'"
+                            @click="toggleCheck(item.key, 'broken')">✗ عاطل</button>
                     </div>
                 </div>
             </div>
         </div>
-    </div>
+
+        <!-- ما سيُحفظ فعلاً، حرفياً: لا مفاجأة حين تُفتح الملاحظات لاحقاً. -->
+        <p v-if="preview" class="rounded-lg border border-dashed border-slate-300 bg-white px-3 py-2 text-[11px] leading-relaxed text-slate-500">
+            <span class="font-semibold text-slate-600">يُضاف إلى الملاحظات الداخلية:</span>
+            {{ preview }}
+        </p>
+    </section>
 </template>
 
 <script setup>
-import { ref, computed, watch, reactive } from 'vue';
+import { computed, ref, useId } from 'vue';
+import { bridgeDot, CHECK_ITEMS, formatIntake } from '../../utils/intakeNotes';
 
-const props = defineProps({
-    initialNotes: { type: String, default: '' },
-});
+/** The intake itself, owned by the form (see utils/intakeNotes for its shape). */
+const model = defineModel({ type: Object, required: true });
 
-const emit = defineEmits(['update']);
+const LOCK_TYPES = [
+    { value: 'none', label: 'بدون' },
+    { value: 'pin', label: 'PIN' },
+    { value: 'pattern', label: 'نمط' },
+    { value: 'password', label: 'كلمة مرور' },
+];
 
-const lockType = ref('pattern');
-const patternSequence = ref([]);
-const pinCode = ref('');
+const secretId = useId();
+const revealed = ref(true);
 
-// Coordinates for dots in 48x48 layout (box: 192px x 192px, padding: 16px, inner: 160px)
-const dotCoords = {
-    1: { x: 44, y: 44 },
-    2: { x: 96, y: 44 },
-    3: { x: 148, y: 44 },
-    4: { x: 44, y: 96 },
-    5: { x: 96, y: 96 },
-    6: { x: 148, y: 96 },
-    7: { x: 44, y: 148 },
-    8: { x: 96, y: 148 },
-    9: { x: 148, y: 148 },
-};
+function setLockType(type) {
+    model.value.lockType = type;
+}
 
-const patternSegments = computed(() => {
-    const segs = [];
-    for (let i = 0; i < patternSequence.value.length - 1; i++) {
-        const from = dotCoords[patternSequence.value[i]];
-        const to = dotCoords[patternSequence.value[i + 1]];
-        if (from && to) {
-            segs.push({ x1: from.x, y1: from.y, x2: to.x, y2: to.y });
-        }
+function onSecretInput(event) {
+    if (model.value.lockType === 'pin') {
+        // Digits only, and Arabic-Indic ones typed on an Arabic keyboard count.
+        model.value.pin = event.target.value
+            .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+            .replace(/\D/g, '');
+        event.target.value = model.value.pin;
+    } else {
+        model.value.password = event.target.value;
     }
-    return segs;
-});
+}
 
-function selectDot(dot) {
-    if (!patternSequence.value.includes(dot)) {
-        patternSequence.value.push(dot);
-        updateSummary();
+// --------------------------------------------------------------- the pattern
+
+const pad = ref(null);
+const dragging = ref(false);
+const cursor = ref(null);
+
+const pos = (dot) => ({ x: 50 + ((dot - 1) % 3) * 100, y: 50 + Math.floor((dot - 1) / 3) * 100 });
+const order = (dot) => model.value.pattern.indexOf(dot) + 1;
+const last = computed(() => model.value.pattern[model.value.pattern.length - 1]);
+const patternPoints = computed(() => model.value.pattern.map((d) => `${pos(d).x},${pos(d).y}`).join(' '));
+
+/** Pointer position in the pad's 300×300 drawing space, whatever size it renders at. */
+function toPad(event) {
+    const rect = pad.value.getBoundingClientRect();
+    return { x: ((event.clientX - rect.left) / rect.width) * 300, y: ((event.clientY - rect.top) / rect.height) * 300 };
+}
+
+function dotAt(point) {
+    for (let dot = 1; dot <= 9; dot++) {
+        const p = pos(dot);
+        if (Math.hypot(p.x - point.x, p.y - point.y) <= 36) return dot;
     }
+    return null;
+}
+
+function addDot(dot) {
+    const seq = model.value.pattern;
+    if (!dot || seq.includes(dot)) return;
+    const mid = seq.length ? bridgeDot(seq[seq.length - 1], dot, seq) : null;
+    if (mid) seq.push(mid);
+    seq.push(dot);
+}
+
+function onPointerDown(event) {
+    dragging.value = true;
+    pad.value.setPointerCapture?.(event.pointerId);
+    cursor.value = toPad(event);
+    addDot(dotAt(cursor.value));
+}
+
+function onPointerMove(event) {
+    if (!dragging.value) return;
+    cursor.value = toPad(event);
+    addDot(dotAt(cursor.value));
+}
+
+function onPointerUp() {
+    dragging.value = false;
+    cursor.value = null;
+}
+
+function undoDot() {
+    model.value.pattern.pop();
 }
 
 function clearPattern() {
-    patternSequence.value = [];
-    updateSummary();
+    model.value.pattern.splice(0);
 }
 
-function setLockType(type) {
-    lockType.value = type;
-    updateSummary();
+// ---------------------------------------------------------------- the checks
+
+const okCount = computed(() => Object.values(model.value.checks).filter((v) => v === 'ok').length);
+const brokenCount = computed(() => Object.values(model.value.checks).filter((v) => v === 'broken').length);
+const checkedCount = computed(() => okCount.value + brokenCount.value);
+const untestedCount = computed(() => CHECK_ITEMS.length - checkedCount.value);
+
+function toggleCheck(key, status) {
+    model.value.checks[key] = model.value.checks[key] === status ? 'untested' : status;
 }
 
-// Checklist items
-const checkItems = reactive([
-    { key: 'screen', label: 'الشاشة واللمس', status: 'untested' },
-    { key: 'camera', label: 'الكاميرات', status: 'untested' },
-    { key: 'biometrics', label: 'بصمة/FaceID', status: 'untested' },
-    { key: 'charging', label: 'الشحن والبطارية', status: 'untested' },
-    { key: 'audio', label: 'المايك والسماعة', status: 'untested' },
-    { key: 'network', label: 'الواي فاي والشبكة', status: 'untested' },
-    { key: 'buttons', label: 'أزرار الصوت والباور', status: 'untested' },
-    { key: 'chassis', label: 'الهيكل والكسور', status: 'untested' },
-]);
-
-function setItemStatus(item, st) {
-    item.status = st;
-    updateSummary();
+function markRestOk() {
+    for (const item of CHECK_ITEMS) {
+        if (model.value.checks[item.key] === 'untested') model.value.checks[item.key] = 'ok';
+    }
 }
 
-function markAllOk() {
-    checkItems.forEach(item => item.status = 'ok');
-    updateSummary();
+function resetChecks() {
+    for (const item of CHECK_ITEMS) model.value.checks[item.key] = 'untested';
 }
 
-function getStatusLabel(st) {
-    if (st === 'ok') return 'سليم ✓';
-    if (st === 'broken') return 'عاطل ✗';
-    return 'لم يُفحص';
-}
-
-function getStatusBadgeClass(st) {
-    if (st === 'ok') return 'text-emerald-600';
-    if (st === 'broken') return 'text-rose-600';
-    return 'text-slate-400';
-}
-
-function getItemBorderClass(st) {
-    if (st === 'broken') return 'border-rose-300 bg-rose-50/20';
-    if (st === 'ok') return 'border-emerald-200';
+function tileClass(status) {
+    if (status === 'broken') return 'border-rose-300 bg-rose-50/40';
+    if (status === 'ok') return 'border-emerald-200';
     return 'border-slate-200';
 }
 
-function getSelectedStatusBtn(st) {
-    if (st === 'ok') return 'bg-emerald-600 text-white border-emerald-600 font-bold';
-    if (st === 'broken') return 'bg-rose-600 text-white border-rose-600 font-bold';
-    return 'bg-slate-700 text-white border-slate-700 font-bold';
-}
+// ------------------------------------------------------------------- summary
 
-function updateSummary() {
-    let summaryParts = [];
-
-    // Lock info
-    if (lockType.value === 'pattern' && patternSequence.value.length) {
-        summaryParts.push(`[نمط القفل: ${patternSequence.value.join('-')}]`);
-    } else if (lockType.value === 'pin' && pinCode.value) {
-        summaryParts.push(`[رمز PIN: ${pinCode.value}]`);
+const lockChip = computed(() => {
+    const m = model.value;
+    const done = 'bg-cyan-100 text-cyan-800';
+    const pending = 'bg-amber-100 text-amber-800';
+    if (m.lockType === 'pattern') {
+        return m.pattern.length ? { text: `🔐 نمط · ${m.pattern.length} نقاط`, cls: done } : { text: 'نمط لم يُرسم', cls: pending };
     }
-
-    // Check items that were inspected
-    const inspected = checkItems.filter(i => i.status !== 'untested');
-    if (inspected.length) {
-        const defects = inspected.filter(i => i.status === 'broken').map(i => i.label);
-        const goods = inspected.filter(i => i.status === 'ok').map(i => i.label);
-
-        let checkSummary = [];
-        if (defects.length) checkSummary.push(`عيوب مستلمة: ${defects.join('، ')}`);
-        if (goods.length) checkSummary.push(`سليم: ${goods.join('، ')}`);
-        summaryParts.push(`[فحص الاستلام: ${checkSummary.join(' | ')}]`);
+    if (m.lockType === 'pin') {
+        return m.pin ? { text: `🔐 PIN · ${m.pin.length} أرقام`, cls: done } : { text: 'PIN لم يُدخل', cls: pending };
     }
+    if (m.lockType === 'password') {
+        return m.password ? { text: '🔐 كلمة مرور', cls: done } : { text: 'كلمة المرور فارغة', cls: pending };
+    }
+    return { text: 'بلا قفل', cls: 'bg-slate-200 text-slate-600' };
+});
 
-    emit('update', {
-        lockType: lockType.value,
-        pattern: patternSequence.value.join('-'),
-        pin: pinCode.value,
-        checklist: checkItems,
-        formattedSummary: summaryParts.join(' '),
-    });
-}
+const checkChip = computed(() => {
+    const total = CHECK_ITEMS.length;
+    if (!checkedCount.value) return { text: `لم يُفحص · 0/${total}`, cls: 'bg-slate-200 text-slate-600' };
+    const defects = brokenCount.value ? ` · ${brokenCount.value === 1 ? 'عيب واحد' : `${brokenCount.value} عيوب`}` : '';
+    return {
+        text: `فُحص ${checkedCount.value}/${total}${defects}`,
+        cls: brokenCount.value ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700',
+    };
+});
+
+const preview = computed(() => formatIntake(model.value));
 </script>
