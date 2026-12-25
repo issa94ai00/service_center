@@ -19,7 +19,7 @@
 
         <!-- ------------------------------------------------ Main Sidebar Aside -->
         <aside
-            class="fixed inset-y-0 right-0 z-50 flex w-72 flex-col bg-gradient-to-b from-blue-950 via-slate-950 to-blue-950 text-slate-100 overflow-hidden shadow-2xl transition-[transform,width] duration-300 ease-in-out lg:translate-x-0"
+            class="fixed inset-y-0 right-0 z-50 flex w-72 flex-col bg-gradient-to-b from-blue-950 via-slate-950 to-blue-950 text-slate-100 overflow-hidden shadow-2xl transition-[transform,width] duration-300 ease-in-out print:hidden lg:translate-x-0"
             :class="[
                 open ? 'translate-x-0' : 'translate-x-full',
                 rail ? 'lg:w-16' : 'lg:w-64',
@@ -345,12 +345,12 @@
 
         <!-- ------------------------------------------------ Main Application Shell -->
         <div
-            class="transition-[padding] duration-300 ease-in-out"
+            class="transition-[padding] duration-300 ease-in-out print:!m-0 print:!p-0"
             :class="contentCollapsed ? 'lg:pr-16' : 'lg:pr-64'"
             :style="{ '--sidebar-w': contentCollapsed ? '4rem' : '16rem' }"
         >
             <!-- App Top Header -->
-            <header class="sticky top-0 z-30 flex h-16 items-center gap-2 border-b sm:gap-4 border-slate-200 bg-white/95 px-4 backdrop-blur-xs lg:px-8">
+            <header class="sticky top-0 z-30 flex h-16 items-center gap-2 border-b sm:gap-4 border-slate-200 bg-white/95 px-4 backdrop-blur-xs print:hidden lg:px-8">
                 <!-- Hamburger Menu Button: opens the drawer on mobile, collapses/expands the sidebar on desktop -->
                 <button
                     type="button"
@@ -372,14 +372,16 @@
             </header>
 
             <!-- Main Page View Container -->
-            <main class="p-4 lg:p-8">
+            <main class="p-4 print:!p-0 print:!m-0 lg:p-8">
                 <RouterView />
             </main>
         </div>
 
-        <ToastHost />
-        <ConfirmHost />
-        <PrintPreferencesHost />
+        <div class="print:hidden">
+            <ToastHost />
+            <ConfirmHost />
+            <PrintPreferencesHost />
+        </div>
     </div>
 </template>
 

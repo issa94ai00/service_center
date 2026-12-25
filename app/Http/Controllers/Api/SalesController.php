@@ -10,6 +10,7 @@ use App\Http\Resources\CustomerOptionResource;
 use App\Http\Resources\SalesInvoiceResource;
 use App\Models\Customer;
 use App\Models\SalesInvoice;
+use App\Services\AuditLogger;
 use App\Services\InvoiceService;
 use App\Support\Money;
 use Illuminate\Database\Eloquent\Builder;
@@ -21,7 +22,10 @@ class SalesController extends Controller
 {
     use SearchesParties;
 
-    public function __construct(private readonly InvoiceService $invoices) {}
+    public function __construct(
+        private readonly InvoiceService $invoices,
+        private readonly AuditLogger $audit,
+    ) {}
 
     public function index(Request $request): AnonymousResourceCollection
     {
@@ -62,7 +66,16 @@ class SalesController extends Controller
     public function show(SalesInvoice $sale): JsonResponse
     {
         $this->authorize('view', $sale);
-        $sale->load(['customer', 'repair', 'items.service.unit', 'items.material', 'items.unit']);
+        $sale->load([
+            'customer',
+            'repair',
+            'items.service.unit',
+            'items.material',
+            'items.unit',
+            'creator:id,name',
+            'poster:id,name',
+            'canceller:id,name',
+        ]);
 
         return response()->json(['data' => new SalesInvoiceResource($sale)]);
     }
@@ -126,6 +139,14 @@ class SalesController extends Controller
         );
         $invoice->load(['customer', 'repair', 'items.service.unit', 'items.material', 'items.unit']);
 
+        $this->audit->record('sales_invoice.posted', $invoice, [
+            'status' => 'DRAFT',
+        ], [
+            'status' => 'POSTED',
+            'invoice_no' => $invoice->invoice_no,
+            'total' => $invoice->total,
+        ]);
+
         return response()->json([
             'message' => __('Sales invoice posted.'),
             'data' => new SalesInvoiceResource($invoice),
@@ -140,9 +161,44 @@ class SalesController extends Controller
         $invoice = $this->invoices->cancelSales($sale, auth()->id(), $request->reason);
         $invoice->load(['customer', 'repair', 'items.service.unit', 'items.material', 'items.unit']);
 
+        $this->audit->record('sales_invoice.cancelled', $invoice, [
+            'status' => 'POSTED',
+        ], [
+            'status' => 'CANCELLED',
+            'reason' => $request->reason,
+        ]);
+
         return response()->json([
             'message' => __('Sales invoice cancelled.'),
             'data' => new SalesInvoiceResource($invoice),
+        ]);
+    }
+
+    public function amend(Request $request, SalesInvoice $sale): JsonResponse
+    {
+        $this->authorize('amend', $sale);
+        $request->validate(['reason' => ['required', 'string', 'min:3']]);
+
+        $newDraft = $this->invoices->amendSales($sale, auth()->id(), $request->reason);
+        $newDraft->load(['customer', 'items']);
+
+        $this->audit->record('sales_invoice.amended', $sale, [
+            'status' => 'POSTED',
+            'invoice_no' => $sale->invoice_no,
+        ], [
+            'status' => 'CANCELLED',
+            'reason' => $request->reason,
+            'replacement_draft_id' => $newDraft->id,
+        ]);
+
+        $this->audit->record('sales_invoice.created', $newDraft, [], [
+            'status' => 'DRAFT',
+            'amended_from' => $sale->invoice_no,
+        ]);
+
+        return response()->json([
+            'message' => __('تم إلغاء الفاتورة الأصلية وتجهيز مسودة جديدة متطابقة للتعديل.'),
+            'data' => new SalesInvoiceResource($newDraft),
         ]);
     }
 

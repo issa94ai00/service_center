@@ -29,6 +29,7 @@ class InvoiceService
     public function __construct(
         private readonly NumberingService $numbers,
         private readonly PaymentService $payments,
+        private readonly MaterialCostService $costs,
     ) {}
 
     /**
@@ -81,6 +82,8 @@ class InvoiceService
             $invoice->save();
 
             foreach ($invoice->items as $item) {
+                $material = Material::withTrashed()->whereKey($item->material_id)->lockForUpdate()->first();
+
                 $this->createMovement(
                     materialId: $item->material_id,
                     type: MovementType::PURCHASE,
@@ -95,7 +98,14 @@ class InvoiceService
                     userId: $userId
                 );
 
-                Material::withTrashed()->whereKey($item->material_id)->increment('stock_quantity', $item->quantity);
+                if ($material) {
+                    $this->costs->applyInbound($material, (string) $item->quantity, $this->purchaseUnitCost($item), [
+                        'type' => MovementSourceType::PURCHASE_INVOICE->value,
+                        'id' => $invoice->id,
+                        'date' => $invoice->purchase_date,
+                    ]);
+                    $material->increment('stock_quantity', $item->quantity);
+                }
             }
 
             SupplierTransaction::query()->create([
@@ -159,6 +169,8 @@ class InvoiceService
 
             foreach ($invoice->items as $item) {
                 if ($item->line_type === LineType::MATERIAL) {
+                    $material = Material::withTrashed()->whereKey($item->material_id)->lockForUpdate()->first();
+
                     $this->createMovement(
                         materialId: $item->material_id,
                         type: MovementType::SALE,
@@ -173,7 +185,16 @@ class InvoiceService
                         userId: $userId
                     );
 
-                    Material::withTrashed()->whereKey($item->material_id)->decrement('stock_quantity', $item->quantity);
+                    if ($material) {
+                        $cogs = $this->costs->applyOutbound($material, (string) $item->quantity);
+
+                        if ($cogs !== null) {
+                            $item->cost_amount = $cogs;
+                            $item->save();
+                        }
+
+                        $material->decrement('stock_quantity', $item->quantity);
+                    }
                 }
             }
 
@@ -238,7 +259,13 @@ class InvoiceService
                     reason: $reason,
                     userId: $userId
                 );
-                Material::withTrashed()->whereKey($item->material_id)->decrement('stock_quantity', $item->quantity);
+
+                $material = Material::withTrashed()->whereKey($item->material_id)->lockForUpdate()->first();
+
+                if ($material) {
+                    $this->costs->reverseInbound($material, (string) $item->quantity);
+                    $material->decrement('stock_quantity', $item->quantity);
+                }
             }
 
             SupplierTransaction::query()->create([
@@ -283,7 +310,13 @@ class InvoiceService
                     reason: $reason,
                     userId: $userId
                 );
-                Material::withTrashed()->whereKey($item->material_id)->increment('stock_quantity', $item->quantity);
+
+                $material = Material::withTrashed()->whereKey($item->material_id)->lockForUpdate()->first();
+
+                if ($material) {
+                    $this->costs->reverseOutbound($material, (string) $item->quantity, $this->returnUnitCost($item, $material));
+                    $material->increment('stock_quantity', $item->quantity);
+                }
             }
 
             CustomerTransaction::query()->create([
@@ -307,6 +340,58 @@ class InvoiceService
             $invoice->save();
 
             return $invoice->fresh();
+        });
+    }
+
+    /**
+     * تعديل فاتورة بيع معتمدة:
+     * يلغي الفاتورة المعتمدة ويعكس مخزونها وقيدها المالي،
+     * ثم ينشئ مسودة جديدة متطابقة بنفس البنود لتعديلها.
+     */
+    public function amendSales(SalesInvoice $invoice, int $userId, string $reason): SalesInvoice
+    {
+        return DB::transaction(function () use ($invoice, $userId, $reason) {
+            $this->assertStatus($invoice, DocumentStatus::POSTED);
+            $this->assertUnpaid($invoice);
+
+            if ($invoice->repair_id !== null) {
+                throw new BusinessRuleException(__('فواتير تسوية الصيانة لا يمكن تعديلها كفاتورة بيع عادية.'));
+            }
+
+            $invoice->load('items');
+
+            $itemsData = $invoice->items->map(fn ($item) => [
+                'line_type' => $item->line_type->value,
+                'service_id' => $item->service_id,
+                'material_id' => $item->material_id,
+                'quantity' => (string) $item->quantity,
+                'unit_price' => (string) $item->unit_price,
+                'discount_amount' => (string) ($item->discount_amount ?? '0'),
+                'unit_id' => $item->unit_id,
+                'description' => $item->description,
+            ])->all();
+
+            $amendReason = __('تعديل الفاتورة :no (:reason)', [
+                'no' => $invoice->invoice_no,
+                'reason' => $reason,
+            ]);
+
+            $this->cancelSales($invoice, $userId, $amendReason);
+
+            $amendNote = __('معدلة عن الفاتورة الملغاة :no', ['no' => $invoice->invoice_no]);
+            $notes = $invoice->notes ? ($invoice->notes . "\n" . $amendNote) : $amendNote;
+
+            $draftData = [
+                'customer_id' => $invoice->customer_id,
+                'invoice_date' => now()->toDateString(),
+                'due_date' => $invoice->due_date?->toDateString(),
+                'discount_type' => $invoice->discount_type->value,
+                'discount_value' => (string) $invoice->discount_value,
+                'notes' => $notes,
+                'items' => $itemsData,
+            ];
+
+            return $this->saveSalesDraft(new SalesInvoice, $draftData, $userId);
         });
     }
 
@@ -448,6 +533,33 @@ class InvoiceService
         }
 
         return $invoice;
+    }
+
+    protected function purchaseUnitCost(PurchaseInvoiceItem $item): string
+    {
+        $netCents = Money::fromDecimal($item->unit_price)
+            ->multiplyBy($item->quantity)
+            ->subtract(Money::fromDecimal($item->discount_amount))
+            ->toCents();
+
+        $quantity = (float) $item->quantity;
+
+        if ($quantity <= 0) {
+            return Money::fromDecimal($item->unit_price)->toDecimal();
+        }
+
+        return Money::fromCents((int) round($netCents / $quantity))->toDecimal();
+    }
+
+    protected function returnUnitCost(SalesInvoiceItem $item, Material $material): string
+    {
+        $quantity = (float) $item->quantity;
+
+        if ($item->cost_amount !== null && $quantity > 0) {
+            return Money::fromDecimal($item->cost_amount)->multiplyBy(1 / $quantity)->toDecimal();
+        }
+
+        return (string) $material->cost_price;
     }
 
     protected function recomputeTotals($items, string $discountType, string $discountValue): array

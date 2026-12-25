@@ -312,6 +312,29 @@ class SalesInvoiceLifecycleTest extends TestCase
         $this->invoices->cancelSales($invoice->fresh(), $this->user->id, 'مرة أخرى');
     }
 
+    public function test_amending_cancels_original_and_creates_identical_draft(): void
+    {
+        $invoice = $this->postInvoice($this->draft([
+            $this->materialLine('20', '20.00'),
+            $this->serviceLine('1', '50.00'),
+        ]));
+        $this->assertSame('80.000', $this->material->fresh()->stock_quantity);
+
+        $draft = $this->invoices->amendSales($invoice, $this->user->id, 'تعديل الكمية');
+
+        // Original is cancelled, stock returned, ledger net is 0
+        $this->assertSame(DocumentStatus::CANCELLED, $invoice->fresh()->status);
+        $this->assertSame('100.000', $this->material->fresh()->stock_quantity);
+        $net = CustomerTransaction::query()->where('customer_id', $this->customer->id)->sum('debit') - CustomerTransaction::query()->where('customer_id', $this->customer->id)->sum('credit');
+        $this->assertEquals(0, $net);
+
+        // New draft has matching items and DRAFT status
+        $this->assertSame(DocumentStatus::DRAFT, $draft->status);
+        $this->assertNull($draft->invoice_no);
+        $this->assertSame('450.00', $draft->total);
+        $this->assertCount(2, $draft->items);
+    }
+
     // ------------------------------------------------------ paid on posting
 
     public function test_posting_with_a_paid_amount_records_an_allocated_receipt(): void

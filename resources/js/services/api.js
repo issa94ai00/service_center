@@ -489,6 +489,11 @@ export const salesApi = {
         return data;
     },
 
+    async amend(id, payload) {
+        const { data } = await api.post(`/sales/${id}/amend`, payload);
+        return data;
+    },
+
     /**
      * The customer picker's search, guarded by `sales.create`. Same shape as
      * the repairs picker so CustomerSelect can drive either.
@@ -704,6 +709,7 @@ export const documentsApi = {
     repairReceipt: (id, paper) => fetchPdf(`/pdf/repairs/${id}`, { paper }),
     customerStatement: (id, params, paper) => fetchPdf(`/pdf/customers/${id}/statement`, { ...params, paper }),
     supplierStatement: (id, params, paper) => fetchPdf(`/pdf/suppliers/${id}/statement`, { ...params, paper }),
+    technicianStatement: (id, params, paper) => fetchPdf(`/pdf/technicians/${id}/statement`, { ...params, paper }),
     /** A made-up invoice for lining up a printer. */
     sample: (paper) => fetchPdf('/pdf/sample', { paper }),
 };

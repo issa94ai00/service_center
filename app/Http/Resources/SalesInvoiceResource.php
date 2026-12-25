@@ -32,12 +32,17 @@ class SalesInvoiceResource extends JsonResource
             'paid_amount' => $this->paid_amount,
             'remaining' => $this->remaining,
             'notes' => $this->notes,
+            'created_by' => $this->created_by,
+            'created_at' => $this->created_at?->toISOString(),
+            'creator' => $this->whenLoaded('creator', fn () => $this->creator ? ['id' => $this->creator->id, 'name' => $this->creator->name] : null),
             'posted_by' => $this->posted_by,
             'posted_at' => $this->posted_at?->toISOString(),
+            'poster' => $this->whenLoaded('poster', fn () => $this->poster ? ['id' => $this->poster->id, 'name' => $this->poster->name] : null),
+            'cancelled_by' => $this->cancelled_by,
             'cancelled_at' => $this->cancelled_at?->toISOString(),
+            'canceller' => $this->whenLoaded('canceller', fn () => $this->canceller ? ['id' => $this->canceller->id, 'name' => $this->canceller->name] : null),
             'cancellation_reason' => $this->cancellation_reason,
             'items' => SalesInvoiceItemResource::collection($this->whenLoaded('items')),
-            'created_by' => $this->created_by,
         ];
     }
 }

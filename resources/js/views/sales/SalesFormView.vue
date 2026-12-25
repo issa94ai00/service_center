@@ -735,6 +735,12 @@ onMounted(async () => {
         try {
             const { data: invoice } = await salesApi.show(route.params.id);
 
+            if (invoice.status !== 'DRAFT') {
+                toast.error('هذه الفاتورة معتمدة أو ملغاة ولا يمكن تعديلها مباشرة. يرجى استخدام زر التعديل في قائمة المبيعات.');
+                router.replace({ name: 'sales' });
+                return;
+            }
+
             form.customer_id = invoice.customer_id;
             loadedCustomer.value = invoice.customer ?? null;
             form.invoice_date = invoice.invoice_date;

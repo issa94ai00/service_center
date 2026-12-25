@@ -46,4 +46,11 @@ class SalesInvoicePolicy
     {
         return $invoice->status === DocumentStatus::POSTED && $this->allows($user, 'sales.cancel');
     }
+
+    public function amend(User $user, SalesInvoice $invoice): bool
+    {
+        return $invoice->status === DocumentStatus::POSTED
+            && $this->allows($user, 'sales.cancel')
+            && $this->allows($user, 'sales.create');
+    }
 }
