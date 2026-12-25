@@ -2,38 +2,40 @@
     <div class="space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
-                <h1 class="text-xl font-bold text-slate-900">المستخدمون</h1>
-                <p class="text-sm text-slate-500">حسابات الدخول إلى النظام وأدوارها</p>
+                <h1 class="text-xl font-bold text-slate-900 dark:text-white">المستخدمون</h1>
+                <p class="text-sm text-slate-500 dark:text-slate-400">حسابات الدخول إلى النظام وأدوارها</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
+                <DisplayModeToggle />
                 <button
                     type="button"
-                    class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                    class="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 transition hover:bg-slate-50 dark:hover:bg-slate-750"
                     @click="openLog()"
                 >
                     📜 سجل التغييرات
                 </button>
                 <button
                     type="button"
-                    class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                    class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 active:scale-[0.98]"
                     @click="openCreate"
                 >
-                    + مستخدم جديد
+                    <span class="text-base leading-none">＋</span>
+                    <span>مستخدم جديد</span>
                 </button>
             </div>
         </div>
 
-        <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div class="flex flex-wrap items-center gap-3 border-b border-slate-200 p-4">
+        <div class="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
+            <div class="flex flex-wrap items-center gap-3 border-b border-slate-200 dark:border-slate-800 p-4">
                 <input
                     v-model.trim="search"
                     type="search"
                     placeholder="بحث بالاسم أو البريد الإلكتروني..."
-                    class="w-full max-w-sm rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                    class="w-full max-w-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-900/40"
                 />
                 <select
                     v-model="activeFilter"
-                    class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                    class="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-white focus:border-blue-500 focus:outline-none"
                 >
                     <option value="">كل الحالات</option>
                     <option value="1">نشط</option>
@@ -41,9 +43,109 @@
                 </select>
             </div>
 
-            <div class="overflow-x-auto">
+            <!-- Simple Mode: Modern User Cards -->
+            <div v-if="isSimple" class="p-4">
+                <div v-if="loading && !items.length" class="py-12 text-center text-xs font-semibold text-slate-400">
+                    جارٍ التحميل...
+                </div>
+                <div v-else-if="!items.length" class="py-12 text-center text-xs font-semibold text-slate-400">
+                    لا توجد نتائج
+                </div>
+                <div v-else class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                    <div
+                        v-for="row in items"
+                        :key="row.id"
+                        class="group relative flex flex-col justify-between rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/40 p-4 transition hover:border-blue-400 dark:hover:border-blue-600 hover:bg-white dark:hover:bg-slate-850 hover:shadow-xs"
+                    >
+                        <div>
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="flex items-center gap-3">
+                                    <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 font-bold text-sm">
+                                        {{ (row.name || 'م').slice(0, 2) }}
+                                    </div>
+                                    <div>
+                                        <div class="flex items-center gap-1.5">
+                                            <h3 class="text-sm font-bold text-slate-900 dark:text-white">{{ row.name }}</h3>
+                                            <span v-if="row.id === auth.user?.id" class="rounded bg-blue-50 dark:bg-blue-950/80 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 dark:text-blue-300">أنت</span>
+                                        </div>
+                                        <p class="mt-0.5 font-mono text-xs text-slate-500 dark:text-slate-400 truncate max-w-[180px]" dir="ltr">
+                                            {{ row.email }}
+                                        </p>
+                                    </div>
+                                </div>
+                                <span
+                                    class="rounded-md px-2 py-0.5 text-[11px] font-bold"
+                                    :class="row.is_active ? 'bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'"
+                                >
+                                    {{ row.is_active ? 'نشط' : 'معطّل' }}
+                                </span>
+                            </div>
+
+                            <div class="mt-3.5">
+                                <div class="flex flex-wrap gap-1.5">
+                                    <span
+                                        v-for="role in row.roles"
+                                        :key="role.id"
+                                        class="rounded-md px-2 py-0.5 text-[11px] font-medium"
+                                        :class="role.slug === 'master' ? 'bg-amber-50 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300' : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700'"
+                                    >
+                                        {{ role.slug === 'master' ? '👑 ' : '' }}{{ role.name }}
+                                    </span>
+                                    <span v-if="!row.roles?.length" class="text-xs text-slate-400">بلا دور</span>
+                                </div>
+                            </div>
+
+                            <div v-if="row.phone" class="mt-2.5 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                                <span>📞</span>
+                                <span class="font-mono" dir="ltr">{{ row.phone }}</span>
+                            </div>
+                        </div>
+
+                        <div class="mt-4 flex items-center justify-between border-t border-slate-100 dark:border-slate-800/80 pt-2.5 text-xs font-semibold">
+                            <div v-if="row.can_manage" class="flex items-center gap-3">
+                                <button type="button" class="text-blue-600 dark:text-blue-400 hover:underline" @click="openEdit(row)">
+                                    تعديل
+                                </button>
+                                <button
+                                    v-if="row.id !== auth.user?.id"
+                                    type="button"
+                                    class="text-slate-600 dark:text-slate-300 hover:underline disabled:opacity-40"
+                                    :disabled="busyId === row.id"
+                                    @click="toggleActive(row)"
+                                >
+                                    {{ row.is_active ? 'تعطيل' : 'تفعيل' }}
+                                </button>
+                                <button type="button" class="text-slate-500 dark:text-slate-400 hover:underline" @click="openLog(row)">
+                                    السجل
+                                </button>
+                                <button
+                                    v-if="row.id !== auth.user?.id"
+                                    type="button"
+                                    class="text-rose-600 dark:text-rose-400 hover:underline disabled:opacity-40"
+                                    :disabled="busyId === row.id"
+                                    @click="remove(row)"
+                                >
+                                    حذف
+                                </button>
+                            </div>
+                            <span
+                                v-else
+                                class="text-xs text-slate-400"
+                                :title="row.is_master
+                                    ? 'حساب المدير العام لا يُعدَّل إلا من قِبل مدير عام'
+                                    : 'يملك هذا المستخدم صلاحيات أعلى من صلاحياتك'"
+                            >
+                                🔒 محمي
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Detailed Mode: Full Table -->
+            <div v-else class="overflow-x-auto">
                 <table class="w-full text-right text-sm">
-                    <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+                    <thead class="bg-slate-50 dark:bg-slate-800 text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
                         <tr>
                             <th class="px-4 py-3">المستخدم</th>
                             <th class="px-4 py-3">الهاتف</th>
@@ -52,29 +154,29 @@
                             <th class="px-4 py-3">إجراءات</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-100">
+                    <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                         <tr v-if="loading && !items.length" class="text-slate-400">
                             <td colspan="5" class="px-4 py-8 text-center">جارٍ التحميل...</td>
                         </tr>
                         <tr v-else-if="!items.length" class="text-slate-400">
                             <td colspan="5" class="px-4 py-8 text-center">لا توجد نتائج</td>
                         </tr>
-                        <tr v-for="row in items" :key="row.id" class="hover:bg-slate-50">
+                        <tr v-for="row in items" :key="row.id" class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                             <td class="px-4 py-3">
                                 <div class="flex items-center gap-2">
-                                    <span class="font-medium text-slate-900">{{ row.name }}</span>
-                                    <span v-if="row.id === auth.user?.id" class="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700">أنت</span>
+                                    <span class="font-medium text-slate-900 dark:text-white">{{ row.name }}</span>
+                                    <span v-if="row.id === auth.user?.id" class="rounded bg-blue-50 dark:bg-blue-950/80 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 dark:text-blue-300">أنت</span>
                                 </div>
                                 <p class="max-w-[14rem] truncate text-xs text-slate-400 sm:max-w-none" dir="ltr">{{ row.email }}</p>
                             </td>
-                            <td class="px-4 py-3 text-slate-600" dir="ltr">{{ row.phone || '—' }}</td>
+                            <td class="px-4 py-3 text-slate-600 dark:text-slate-400" dir="ltr">{{ row.phone || '—' }}</td>
                             <td class="px-4 py-3">
                                 <div class="flex flex-wrap gap-1">
                                     <span
                                         v-for="role in row.roles"
                                         :key="role.id"
                                         class="rounded-full px-2 py-0.5 text-[11px] font-medium"
-                                        :class="role.slug === 'master' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'"
+                                        :class="role.slug === 'master' ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'"
                                     >
                                         {{ role.slug === 'master' ? '👑 ' : '' }}{{ role.name }}
                                     </span>
@@ -83,27 +185,27 @@
                             </td>
                             <td class="px-4 py-3">
                                 <span
-                                    class="rounded-full px-2 py-0.5 text-xs"
-                                    :class="row.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'"
+                                    class="rounded-full px-2 py-0.5 text-xs font-medium"
+                                    :class="row.is_active ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'"
                                 >
                                     {{ row.is_active ? 'نشط' : 'معطّل' }}
                                 </span>
                             </td>
                             <td class="px-4 py-3">
                                 <div v-if="row.can_manage" class="flex flex-wrap gap-3">
-                                    <button class="text-slate-500 hover:text-slate-900" @click="openEdit(row)">تعديل</button>
+                                    <button class="text-blue-600 hover:text-blue-800 dark:text-blue-400" @click="openEdit(row)">تعديل</button>
                                     <button
                                         v-if="row.id !== auth.user?.id"
-                                        class="text-slate-500 hover:text-slate-900 disabled:opacity-40"
+                                        class="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white disabled:opacity-40"
                                         :disabled="busyId === row.id"
                                         @click="toggleActive(row)"
                                     >
                                         {{ row.is_active ? 'تعطيل' : 'تفعيل' }}
                                     </button>
-                                    <button class="text-slate-500 hover:text-slate-900" @click="openLog(row)">السجل</button>
+                                    <button class="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white" @click="openLog(row)">السجل</button>
                                     <button
                                         v-if="row.id !== auth.user?.id"
-                                        class="text-red-500 hover:text-red-700 disabled:opacity-40"
+                                        class="text-red-500 hover:text-red-700 dark:text-red-400 disabled:opacity-40"
                                         :disabled="busyId === row.id"
                                         @click="remove(row)"
                                     >
@@ -247,7 +349,10 @@ import { apiFieldErrors, apiMessage } from '../../utils/format';
 import BaseModal from '../../components/ui/BaseModal.vue';
 import InfiniteScrollFooter from '../../components/ui/InfiniteScrollFooter.vue';
 import AccessLogModal from '../../components/access/AccessLogModal.vue';
+import DisplayModeToggle from '../../components/ui/DisplayModeToggle.vue';
+import { useDisplayMode } from '../../composables/useDisplayMode';
 
+const { isSimple, isDetailed } = useDisplayMode();
 const auth = useAuthStore();
 const toast = useToast();
 

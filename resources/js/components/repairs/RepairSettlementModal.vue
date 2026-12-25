@@ -97,18 +97,14 @@
             <!-- ── قبض دفعة ────────────────────────────────────────────── -->
             <form v-if="showCollect" class="space-y-3" @submit.prevent="collect">
                 <Field :label="settled ? 'المبلغ المقبوض على الفاتورة' : 'المبلغ المقبوض الآن'">
-                    <div class="relative">
-                        <input
-                            ref="collectInput"
-                            v-model="collectForm.amount"
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            placeholder="0.00"
-                            class="w-full rounded-lg border border-slate-300 px-3 py-2.5 pe-14 text-base font-semibold tabular-nums focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-                        />
-                        <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs text-slate-400">{{ currency }}</span>
-                    </div>
+                    <CurrencyAmountField
+                        ref="collectInput"
+                        v-model:amount="collectForm.amount"
+                        v-model:currency-code="collectForm.currency_code"
+                        v-model:currency-amount="collectForm.currency_amount"
+                        v-model:exchange-rate="collectForm.exchange_rate"
+                        :invalid="Boolean(errors.currency_amount || errors.exchange_rate)"
+                    />
                     <div v-if="outstanding > 0" class="mt-2 flex flex-wrap gap-1.5">
                         <button type="button" class="rounded-full border border-slate-300 px-3 py-1 text-xs text-slate-600 transition hover:border-blue-400 hover:text-blue-600"
                             @click="collectForm.amount = String(outstanding)">كامل المتبقي ({{ money(outstanding) }})</button>
@@ -263,18 +259,15 @@
                 </div>
 
                 <Field label="المبلغ المحصَّل الآن">
-                    <div class="relative">
-                        <input
-                            v-model="form.collect_amount"
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            placeholder="0.00"
-                            class="w-full rounded-lg border px-3 py-2.5 pe-14 text-base font-semibold tabular-nums focus:outline-none focus:ring-2"
-                            :class="fieldClass('collect_amount')"
-                        />
-                        <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs text-slate-400">{{ currency }}</span>
-                    </div>
+                    <!-- ما تبقّى قد يُدفع بالليرة: يُكتب كما سُلِّم، ويُخصَّص ما
+                         يعادله بالدولار على فاتورة الصيانة. -->
+                    <CurrencyAmountField
+                        v-model:amount="form.collect_amount"
+                        v-model:currency-code="form.currency_code"
+                        v-model:currency-amount="form.currency_amount"
+                        v-model:exchange-rate="form.exchange_rate"
+                        :invalid="Boolean(errors.collect_amount || errors.currency_amount || errors.exchange_rate) || overCollecting"
+                    />
                     <div class="mt-2 flex flex-wrap gap-1.5">
                         <button
                             type="button"
@@ -406,8 +399,10 @@
 
 <script setup>
 import { BASE_SYMBOL } from '../../constants/currency';
+import { isCurrencyConflict, tenderFields, useCurrencies } from '../../composables/useCurrencies';
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import BaseModal from '../ui/BaseModal.vue';
+import CurrencyAmountField from '../forms/CurrencyAmountField.vue';
 import Field from '../ui/FormField.vue';
 import MethodPicker from './PaymentMethodPicker.vue';
 import ScanBox from '../forms/ScanBox.vue';
@@ -452,8 +447,11 @@ const detailed = ref(false);
 const lines = ref([]);
 let lineSeq = 0;
 
-const form = reactive({ total: '', collect_amount: '', payment_method: 'CASH', commission_rate: '' });
-const collectForm = reactive({ amount: '', payment_method: 'CASH' });
+const USD_TENDER = { currency_code: 'USD', currency_amount: '', exchange_rate: '1' };
+
+const form = reactive({ total: '', collect_amount: '', payment_method: 'CASH', commission_rate: '', ...USD_TENDER });
+const collectForm = reactive({ amount: '', payment_method: 'CASH', ...USD_TENDER });
+const currencyStore = useCurrencies();
 
 const currency = computed(() => summary.value?.currency ?? BASE_SYMBOL);
 const settled = computed(() => Boolean(summary.value?.is_settled));
@@ -659,6 +657,8 @@ async function load() {
 
         const suggested = Number(data.chargeable_cost ?? 0);
         form.total = suggested > 0 ? String(round(suggested)) : '';
+        Object.assign(form, USD_TENDER);
+        Object.assign(collectForm, USD_TENDER);
         form.collect_amount = suggested > 0
             ? String(Math.max(0, round(suggested - Math.min(Number(data.paid ?? 0), suggested))))
             : '';
@@ -702,6 +702,7 @@ async function settle() {
             // يثق بمجموع محسوب في المتصفّح.
             ...(detailed.value ? { items: itemsPayload() } : { total: form.total }),
             collect_amount: collectAmountSettle.value || 0,
+            ...(collectAmountSettle.value > 0 ? tenderFields(form) : {}),
             payment_method: form.payment_method,
             // الفراغ يعني «استخدم نسبة الخبير المحفوظة»، فلا يُرسَل أصلاً.
             ...(form.commission_rate === '' ? {} : { commission_rate: form.commission_rate }),
@@ -713,6 +714,7 @@ async function settle() {
         const field = e?.response?.data?.field;
         if (field) errors.value[field] = e.response.data.message;
         error.value = apiMessage(e, 'تعذّرت التسوية');
+        if (isCurrencyConflict(e)) currencyStore.refresh();
     } finally {
         busy.value = false;
     }
@@ -742,13 +744,15 @@ async function collect() {
     try {
         const { data, settlement, message } = await repairsApi.deposit(props.repair.id, {
             amount: collectForm.amount,
+            ...tenderFields(collectForm),
             payment_method: collectForm.payment_method,
         });
         summary.value = settlement;
-        collectForm.amount = '';
+        Object.assign(collectForm, { amount: '', ...USD_TENDER });
         emit('updated', data, settlement, message);
     } catch (e) {
         error.value = apiMessage(e, 'تعذّر تسجيل القبض');
+        if (isCurrencyConflict(e)) currencyStore.refresh();
     } finally {
         busy.value = false;
     }

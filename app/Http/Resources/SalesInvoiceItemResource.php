@@ -25,6 +25,9 @@ class SalesInvoiceItemResource extends JsonResource
             'unit_price' => $this->unit_price,
             'discount_amount' => $this->discount_amount,
             'line_total' => $this->line_total,
+            'currency_unit_price' => $this->currency_unit_price,
+            'currency_discount_amount' => $this->currency_discount_amount,
+            'currency_line_total' => $this->currency_line_total,
         ];
     }
 }

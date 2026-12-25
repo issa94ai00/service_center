@@ -20,6 +20,10 @@ class PurchaseInvoiceStoreRequest extends FormRequest
             'due_date' => ['nullable', 'date', 'after_or_equal:purchase_date'],
             'discount_type' => ['sometimes', 'in:NONE,PERCENT,FIXED'],
             'discount_value' => ['nullable', 'numeric', 'min:0'],
+            // Priced in another currency: unit prices, line discounts and a
+            // fixed discount are all in it, and the server converts to USD.
+            'currency_code' => ['nullable', 'string', 'size:3', 'exists:currencies,code'],
+            'exchange_rate' => ['nullable', 'numeric', 'gt:0'],
             'notes' => ['nullable', 'string'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.material_id' => ['required', CatalogRules::material()],

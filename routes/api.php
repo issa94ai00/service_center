@@ -37,7 +37,7 @@ Route::prefix('public')->group(base_path('routes/public.php'));
 
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
 
-Route::middleware(['auth:sanctum', 'active'])->group(function () {
+Route::middleware(['auth:sanctum', 'active', 'idempotent'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/user', [AuthController::class, 'me']);
 
@@ -151,6 +151,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/sales-summary', [ReportsController::class, 'salesSummary']);
         Route::get('/purchases-summary', [ReportsController::class, 'purchasesSummary']);
         Route::get('/profit-summary', [ReportsController::class, 'profitSummary']);
+        Route::get('/cash-by-currency', [ReportsController::class, 'cashByCurrency']);
         Route::get('/receivables', [ReportsController::class, 'receivables']);
         Route::get('/payables', [ReportsController::class, 'payables']);
         Route::get('/stock-movements', [ReportsController::class, 'stockMovements']);

@@ -6,6 +6,7 @@ use App\Exceptions\BusinessRuleException;
 use App\Models\Currency;
 use App\Models\CurrencyRate;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -78,6 +79,83 @@ class CurrencyService
             'currency_code' => $code,
             'exchange_rate' => $rate,
             'currency_amount' => $foreign,
+        ];
+    }
+
+    /**
+     * Money handed over at the counter — a sale paid as it posts, a repair
+     * deposit, the balance at hand-over — in whatever currency it came in.
+     *
+     * `$amountKey` holds the USD figure of a plain-dollar collection. In
+     * another currency the request sends currency_amount and the USD figure is
+     * worked out here; the one the form showed is never trusted. An empty or
+     * zero foreign amount means nothing was collected.
+     *
+     * `currency` is ready to spread into PaymentService::saveDraft(), which
+     * converts it again and lands on the same `amount`.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{amount: string, currency: array<string, mixed>}
+     */
+    public function tendered(array $data, string $amountKey = 'amount'): array
+    {
+        $code = strtoupper((string) ($data['currency_code'] ?? ''));
+
+        if ($code === '' || $code === Currency::BASE) {
+            return ['amount' => (string) ($data[$amountKey] ?? '0'), 'currency' => []];
+        }
+
+        if (blank($data['currency_amount'] ?? null) || (float) $data['currency_amount'] == 0.0) {
+            return ['amount' => '0', 'currency' => []];
+        }
+
+        $resolved = $this->resolve([
+            'currency_code' => $code,
+            'currency_amount' => $data['currency_amount'],
+            'exchange_rate' => $data['exchange_rate'] ?? null,
+        ]);
+
+        return [
+            'amount' => $resolved['amount'],
+            'currency' => Arr::only($resolved, ['currency_code', 'currency_amount', 'exchange_rate']),
+        ];
+    }
+
+    /**
+     * The currency and rate an invoice is priced in.
+     *
+     * A request that says nothing keeps what the draft already had (a new
+     * draft is USD). The rate is checked the way a payment's is: today's rate,
+     * or — on a draft that keeps its currency — the one it was saved at, so
+     * fixing a quantity does not re-price the whole invoice at a new rate.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{currency_code: string, exchange_rate: string, currency: ?Currency}
+     */
+    public function forDocument(array $data, ?Model $existing = null): array
+    {
+        $code = filled($data['currency_code'] ?? null)
+            ? strtoupper((string) $data['currency_code'])
+            : ($existing?->getAttribute('currency_code') ?: Currency::BASE);
+
+        if ($code === Currency::BASE) {
+            return ['currency_code' => Currency::BASE, 'exchange_rate' => '1.000000', 'currency' => null];
+        }
+
+        $currency = Currency::query()->where('code', $code)->first();
+        $keepsCurrency = $existing !== null && $existing->getAttribute('currency_code') === $code;
+
+        if (! $currency || (! $currency->is_active && ! $keepsCurrency)) {
+            throw new BusinessRuleException(__('العملة :code غير مفعّلة.', ['code' => $code]), 'currency_code');
+        }
+
+        // Silent on the rate: an edit keeps the draft's, a new draft takes today's.
+        $sent = $data['exchange_rate'] ?? ($keepsCurrency ? $existing->getAttribute('exchange_rate') : null);
+
+        return [
+            'currency_code' => $code,
+            'exchange_rate' => $this->acceptedRate($currency, $sent, $keepsCurrency ? $existing : null),
+            'currency' => $currency,
         ];
     }
 

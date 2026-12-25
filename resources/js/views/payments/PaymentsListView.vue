@@ -1,47 +1,228 @@
 <template>
     <div class="space-y-5">
+        <!-- Header -->
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
-                <h1 class="text-xl font-bold text-slate-900">{{ isIncoming ? 'المقبوضات' : 'المدفوعات' }}</h1>
-                <p class="text-sm text-slate-500">{{ isIncoming ? 'تحصيلات من العملاء — مقابل فواتير البيع وعلى بلاغات الصيانة' : 'مدفوعات للموردين مقابل فواتير الشراء' }}</p>
+                <h1 class="text-xl font-bold text-slate-900 dark:text-white">{{ isIncoming ? 'المقبوضات' : 'المدفوعات' }}</h1>
+                <p class="text-sm text-slate-500 dark:text-slate-400">{{ isIncoming ? 'تحصيلات من العملاء — مقابل فواتير البيع وعلى بلاغات الصيانة' : 'مدفوعات للموردين مقابل فواتير الشراء' }}</p>
             </div>
-            <RouterLink v-if="can('payments.create')" :to="{ name: 'payments.create', query: { type: paymentType } }"
-                class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
-                + {{ isIncoming ? 'دفعة جديدة من عميل' : 'دفعة جديدة لمورد' }}
-            </RouterLink>
+            <div class="flex flex-wrap items-center gap-2">
+                <DisplayModeToggle />
+                <RouterLink
+                    v-if="can('payments.create')"
+                    :to="{ name: 'payments.create', query: { type: paymentType } }"
+                    class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 active:scale-[0.98]"
+                >
+                    <span class="text-base leading-none">＋</span>
+                    <span>{{ isIncoming ? 'سند قبض جديد' : 'سند دفع جديد' }}</span>
+                </RouterLink>
+            </div>
         </div>
 
-        <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div class="flex flex-wrap items-center gap-3 border-b border-slate-200 p-4">
-                <div class="flex rounded-lg border border-slate-300 p-0.5">
+        <!-- Quick Summary Cards (Simple Mode) -->
+        <div v-if="isSimple && items.length" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div
+                class="rounded-2xl border p-4 shadow-2xs"
+                :class="isIncoming ? 'border-emerald-100 dark:border-emerald-900/30 bg-white dark:bg-slate-900' : 'border-amber-100 dark:border-amber-900/30 bg-white dark:bg-slate-900'"
+            >
+                <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">إجمالي المبالغ المعروضة</span>
+                <p
+                    class="mt-1 text-2xl font-black tabular-nums"
+                    :class="isIncoming ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'"
+                >
+                    {{ formatMoney(totalPaymentsAmount) }}
+                </p>
+                <span class="text-[11px] text-slate-500 dark:text-slate-400">{{ items.length }} سند {{ isIncoming ? 'قبض' : 'دفع' }}</span>
+            </div>
+            <div class="rounded-2xl border border-blue-100 dark:border-blue-900/30 bg-white dark:bg-slate-900 p-4 shadow-2xs">
+                <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">سندات معتمدة ومقيدة</span>
+                <p class="mt-1 text-2xl font-black tabular-nums text-blue-600 dark:text-blue-400">{{ postedCount }}</p>
+                <span class="text-[11px] text-slate-500 dark:text-slate-400">حركات مالية نافذة بالصندوق</span>
+            </div>
+            <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs">
+                <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">المسودات بانتظار الاعتماد</span>
+                <p class="mt-1 text-2xl font-black tabular-nums text-slate-700 dark:text-slate-300">{{ draftCount }}</p>
+                <span class="text-[11px] text-slate-500 dark:text-slate-400">سندات بحاجة للتأكيد</span>
+            </div>
+        </div>
+
+        <div class="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
+            <!-- Filters -->
+            <div class="flex flex-wrap items-center gap-3 border-b border-slate-200 dark:border-slate-800 p-4">
+                <div class="flex rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5 text-xs font-semibold">
                     <RouterLink :to="{ name: 'payments', query: { type: 'CUSTOMER' } }" :class="segCls(isIncoming)">قبض</RouterLink>
                     <RouterLink :to="{ name: 'payments', query: { type: 'SUPPLIER' } }" :class="segCls(!isIncoming)">دفع</RouterLink>
                 </div>
-                <!-- سندات الصيانة تحمل سلسلتها الخاصة؛ الفلتر يفصلها عن سندات
-                     الصندوق دون إخفائها في شاشة أخرى. -->
-                <div v-if="isIncoming" class="flex rounded-lg border border-slate-300 p-0.5 text-sm">
-                    <button v-for="option in SOURCES" :key="option.value" type="button"
-                        class="rounded-md px-3 py-1.5 font-medium transition"
-                        :class="sourceFilter === option.value ? 'bg-slate-900 text-white' : 'text-slate-500 hover:text-slate-800'"
-                        @click="sourceFilter = option.value">{{ option.label }}</button>
+                <div v-if="isIncoming" class="flex rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5 text-xs font-semibold">
+                    <button
+                        v-for="option in SOURCES"
+                        :key="option.value"
+                        type="button"
+                        class="rounded-lg px-3 py-1.5 transition"
+                        :class="sourceFilter === option.value ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs font-bold' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
+                        @click="sourceFilter = option.value"
+                    >
+                        {{ option.label }}
+                    </button>
                 </div>
-                <input v-model.trim="search" type="search" placeholder="بحث برقم المرجع..."
-                    class="w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" />
-                <select v-model="statusFilter"
-                    class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
+                <input
+                    v-model.trim="search"
+                    type="search"
+                    placeholder="بحث برقم المرجع أو الاسم..."
+                    class="w-full max-w-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                />
+                <select
+                    v-model="statusFilter"
+                    class="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:border-blue-500 focus:outline-none"
+                >
                     <option value="">كل الحالات</option>
                     <option value="DRAFT">مسودة</option>
                     <option value="POSTED">معتمدة</option>
                     <option value="CANCELLED">ملغاة</option>
                 </select>
-                <input v-model="from" type="date"
-                    class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" title="من تاريخ" />
-                <input v-model="to" type="date"
-                    class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" title="إلى تاريخ" />
+                <input
+                    v-model="from"
+                    type="date"
+                    class="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-xs text-slate-900 dark:text-white focus:border-blue-500 focus:outline-none"
+                    title="من تاريخ"
+                />
+                <input
+                    v-model="to"
+                    type="date"
+                    class="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-xs text-slate-900 dark:text-white focus:border-blue-500 focus:outline-none"
+                    title="إلى تاريخ"
+                />
             </div>
-            <div class="overflow-x-auto">
+
+            <!-- Simple Mode: Modern Cards View -->
+            <div v-if="isSimple" class="p-4">
+                <div v-if="loading && !items.length" class="py-12 text-center text-xs font-semibold text-slate-400">
+                    جارٍ التحميل...
+                </div>
+                <div v-else-if="!items.length" class="py-12 text-center text-xs font-semibold text-slate-400">
+                    لا توجد سندات مطابقة
+                </div>
+                <div v-else class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                    <div
+                        v-for="row in items"
+                        :key="row.id"
+                        class="group relative flex flex-col justify-between rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/40 p-4 transition hover:border-blue-400 dark:hover:border-blue-600 hover:bg-white dark:hover:bg-slate-850 hover:shadow-xs"
+                    >
+                        <div>
+                            <!-- Header -->
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                    <span class="font-mono text-xs font-bold text-slate-900 dark:text-white" dir="ltr">
+                                        {{ row.reference_no || `مسودة#${row.id}` }}
+                                    </span>
+                                    <span
+                                        v-if="row.is_repair"
+                                        class="rounded-md bg-violet-100 dark:bg-violet-950/80 px-1.5 py-0.5 text-[10px] font-bold text-violet-700 dark:text-violet-300"
+                                    >
+                                        صيانة
+                                    </span>
+                                </div>
+                                <StatusBadge :status="row.status" />
+                            </div>
+
+                            <!-- Party and method -->
+                            <div class="mt-3 flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <p class="truncate text-xs font-bold text-slate-800 dark:text-slate-200">
+                                        {{ partyName(row) || 'طرف نقدي عام' }}
+                                    </p>
+                                    <p v-if="row.repair" class="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                                        {{ row.repair.receipt_no }}<template v-if="row.repair.device"> · {{ row.repair.device }}</template>
+                                    </p>
+                                </div>
+                                <span class="rounded-lg bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                                    {{ methodLabel(row.payment_method) }}
+                                </span>
+                            </div>
+
+                            <!-- Amount -->
+                            <div class="mt-3.5 flex items-baseline justify-between border-t border-slate-100 dark:border-slate-800/80 pt-3">
+                                <span class="font-mono text-[11px] text-slate-400 dark:text-slate-500" dir="ltr">
+                                    {{ row.payment_date }}
+                                </span>
+                                <div class="text-left">
+                                    <span
+                                        class="text-base font-black tabular-nums"
+                                        :class="isIncoming ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'"
+                                    >
+                                        {{ isIncoming ? '+' : '−' }}{{ formatMoney(row.amount) }}
+                                    </span>
+                                    <ForeignAmount :row="row" class="block text-[11px] text-slate-500" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Card Actions Footer -->
+                        <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800/80 pt-2.5 text-xs font-semibold">
+                            <div class="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    class="text-blue-600 dark:text-blue-400 hover:underline"
+                                    @click="openDetail(row)"
+                                >
+                                    تفاصيل
+                                </button>
+                                <PrintButton
+                                    kind="payment"
+                                    title="طباعة السند"
+                                    :load="(paper) => documentsApi.paymentReceipt(row.id, paper)"
+                                />
+                                <RouterLink
+                                    v-if="row.repair"
+                                    :to="{ name: 'repairs', query: { search: row.repair.receipt_no } }"
+                                    class="text-violet-600 dark:text-violet-400 hover:underline"
+                                >
+                                    البلاغ
+                                </RouterLink>
+                            </div>
+
+                            <div class="flex items-center gap-2">
+                                <RouterLink
+                                    v-if="row.status === 'DRAFT'"
+                                    :to="{ name: 'payments.edit', params: { id: row.id } }"
+                                    class="text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                                >
+                                    تعديل
+                                </RouterLink>
+                                <button
+                                    v-if="row.status === 'DRAFT' && can('payments.confirm')"
+                                    type="button"
+                                    class="rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] text-white hover:bg-emerald-700"
+                                    @click="post(row)"
+                                >
+                                    اعتماد
+                                </button>
+                                <button
+                                    v-if="row.status === 'POSTED' && can('payments.cancel')"
+                                    type="button"
+                                    class="text-orange-600 hover:underline"
+                                    @click="cancel(row)"
+                                >
+                                    إلغاء
+                                </button>
+                                <button
+                                    v-if="row.status === 'DRAFT' && can('payments.create')"
+                                    type="button"
+                                    class="text-red-500 hover:underline"
+                                    @click="remove(row)"
+                                >
+                                    حذف
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Detailed Mode: Full Table -->
+            <div v-else class="overflow-x-auto">
                 <table class="w-full text-right text-sm">
-                    <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+                    <thead class="bg-slate-50 dark:bg-slate-800/60 text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
                         <tr>
                             <th class="px-4 py-3">رقم الدفعة</th>
                             <th class="px-4 py-3">{{ isIncoming ? 'العميل' : 'المورد' }}</th>
@@ -52,41 +233,41 @@
                             <th class="px-4 py-3">إجراءات</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-100">
+                    <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                         <tr v-if="loading && !items.length" class="text-slate-400"><td colspan="7" class="px-4 py-8 text-center">جارٍ التحميل...</td></tr>
                         <tr v-else-if="!items.length" class="text-slate-400"><td colspan="7" class="px-4 py-8 text-center">لا توجد نتائج</td></tr>
-                        <tr v-for="row in items" :key="row.id" class="transition"
-                            :class="posting?.id === row.id ? 'bg-emerald-50/70' : 'hover:bg-slate-50'">
+                        <tr v-for="row in items" :key="row.id" class="transition hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                            :class="posting?.id === row.id ? 'bg-emerald-50/70 dark:bg-emerald-950/40' : ''">
                             <td class="px-4 py-3">
-                                <span class="font-semibold text-slate-900" dir="ltr">{{ row.reference_no || `مسودة#${row.id}` }}</span>
+                                <span class="font-semibold text-slate-900 dark:text-white" dir="ltr">{{ row.reference_no || `مسودة#${row.id}` }}</span>
                                 <span v-if="row.is_repair"
-                                    class="ms-2 rounded bg-violet-100 px-1.5 py-0.5 text-[11px] font-semibold text-violet-700">صيانة</span>
+                                    class="ms-2 rounded bg-violet-100 dark:bg-violet-950/80 px-1.5 py-0.5 text-[11px] font-semibold text-violet-700 dark:text-violet-300">صيانة</span>
                             </td>
-                            <td class="px-4 py-3 text-slate-600">
+                            <td class="px-4 py-3 text-slate-600 dark:text-slate-300">
                                 {{ partyName(row) }}
                                 <span v-if="row.repair" class="block text-xs text-slate-400">
                                     {{ row.repair.receipt_no }}<template v-if="row.repair.device"> · {{ row.repair.device }}</template>
                                 </span>
                             </td>
-                            <td class="px-4 py-3 text-slate-600">{{ methodLabel(row.payment_method) }}</td>
-                            <td class="px-4 py-3 text-slate-600" dir="ltr">{{ row.payment_date }}</td>
-                            <td class="px-3 py-3 text-left font-semibold">{{ formatMoney(row.amount) }}<ForeignAmount :row="row" /></td>
+                            <td class="px-4 py-3 text-slate-600 dark:text-slate-300">{{ methodLabel(row.payment_method) }}</td>
+                            <td class="px-4 py-3 text-slate-600 dark:text-slate-300" dir="ltr">{{ row.payment_date }}</td>
+                            <td class="px-3 py-3 text-left font-semibold text-slate-900 dark:text-white">{{ formatMoney(row.amount) }}<ForeignAmount :row="row" /></td>
                             <td class="px-4 py-3"><StatusBadge :status="row.status" /></td>
                             <td class="px-4 py-3">
                                 <div class="flex items-center gap-2 whitespace-nowrap">
-                                    <button class="text-slate-500 hover:text-slate-900" @click="openDetail(row)">عرض</button>
+                                    <button class="text-slate-500 hover:text-slate-900 dark:hover:text-white" @click="openDetail(row)">عرض</button>
                                     <PrintButton kind="payment" title="طباعة السند" :load="(paper) => documentsApi.paymentReceipt(row.id, paper)" />
                                     <RouterLink v-if="row.repair" :to="{ name: 'repairs', query: { search: row.repair.receipt_no } }"
-                                        class="text-violet-600 hover:text-violet-800">البلاغ</RouterLink>
+                                        class="text-violet-600 dark:text-violet-400 hover:underline">البلاغ</RouterLink>
                                     <RouterLink v-if="row.status === 'DRAFT'" :to="{ name: 'payments.edit', params: { id: row.id } }"
-                                        class="text-slate-500 hover:text-slate-900">تعديل</RouterLink>
+                                        class="text-slate-500 hover:text-slate-900 dark:hover:text-white">تعديل</RouterLink>
                                     <button v-if="row.status === 'DRAFT' && can('payments.confirm')"
-                                        class="rounded-md bg-emerald-50 px-2 py-1 font-medium text-emerald-700 transition hover:bg-emerald-100"
+                                        class="rounded-md bg-emerald-50 dark:bg-emerald-950/60 px-2 py-1 font-medium text-emerald-700 dark:text-emerald-300 transition hover:bg-emerald-100"
                                         @click="post(row)">اعتماد</button>
                                     <button v-if="row.status === 'POSTED' && can('payments.cancel')"
-                                        class="text-orange-600 hover:text-orange-800" @click="cancel(row)">إلغاء</button>
+                                        class="text-orange-600 hover:underline" @click="cancel(row)">إلغاء</button>
                                     <button v-if="row.status === 'DRAFT' && can('payments.create')"
-                                        class="text-red-500 hover:text-red-700" @click="remove(row)">حذف</button>
+                                        class="text-red-500 hover:underline" @click="remove(row)">حذف</button>
                                 </div>
                             </td>
                         </tr>
@@ -163,10 +344,13 @@ import StatusBadge from '../../components/ui/StatusBadge.vue';
 import ForeignAmount from '../../components/ui/ForeignAmount.vue';
 import { BASE_SYMBOL } from '../../constants/currency';
 import PrintButton from '../../components/ui/PrintButton.vue';
+import DisplayModeToggle from '../../components/ui/DisplayModeToggle.vue';
 import { useInfiniteList } from '../../composables/useInfiniteList';
+import { useDisplayMode } from '../../composables/useDisplayMode';
 import InfiniteScrollFooter from '../../components/ui/InfiniteScrollFooter.vue';
+import { onOfflineSynced } from '../../composables/useOffline';
 
-
+const { isSimple, isDetailed } = useDisplayMode();
 const { can } = usePermissions();
 const toast = useToast();
 const route = useRoute();
@@ -195,6 +379,16 @@ let t = null;
 
 const paymentType = computed(() => (route.query.type === 'SUPPLIER' ? 'SUPPLIER' : 'CUSTOMER'));
 const isIncoming = computed(() => paymentType.value === 'CUSTOMER');
+
+const totalPaymentsAmount = computed(() =>
+    items.value.reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
+);
+const postedCount = computed(() =>
+    items.value.filter((row) => row.status === 'POSTED').length
+);
+const draftCount = computed(() =>
+    items.value.filter((row) => row.status === 'DRAFT').length
+);
 
 const SOURCES = [
     { value: '', label: 'الكل' },
@@ -281,6 +475,10 @@ async function remove(row) {
         toast.error(apiMessage(e, 'تعذّر الحذف'));
     }
 }
+
+onOfflineSynced(({ kinds }) => {
+    if (kinds.includes('payment')) fetchData();
+});
 
 onMounted(fetchData);
 </script>

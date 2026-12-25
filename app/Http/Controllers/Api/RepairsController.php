@@ -88,7 +88,21 @@ class RepairsController extends Controller
         $data = $this->normalise($request->validated());
         $deposit = $data['deposit_amount'] ?? null;
         $method = $data['deposit_method'] ?? 'CASH';
-        unset($data['deposit_amount'], $data['deposit_method']);
+        $currency = [
+            'currency_code' => $data['deposit_currency_code'] ?? null,
+            'currency_amount' => $data['deposit_currency_amount'] ?? null,
+            'exchange_rate' => $data['deposit_exchange_rate'] ?? null,
+        ];
+        unset(
+            $data['deposit_amount'], $data['deposit_method'],
+            $data['deposit_currency_code'], $data['deposit_currency_amount'], $data['deposit_exchange_rate'],
+        );
+
+        // A deposit in another currency may arrive without the USD figure:
+        // the server works that out from what was handed over.
+        if ($deposit === null && filled($currency['currency_code']) && (float) ($currency['currency_amount'] ?? 0) > 0) {
+            $deposit = '0';
+        }
 
         // Handing over a deposit is part of the same conversation at the
         // counter, so it is part of the same request — and the same
@@ -98,12 +112,13 @@ class RepairsController extends Controller
             $this->authorize('settle', new Repair);
         }
 
-        [$repair, $payment] = DB::transaction(function () use ($data, $deposit, $method) {
+        [$repair, $payment] = DB::transaction(function () use ($data, $deposit, $method, $currency) {
             $repair = Repair::query()->create($data + ['received_at' => now()]);
 
             $payment = $deposit === null ? null : $this->settlements->deposit($repair, [
                 'amount' => $deposit,
                 'payment_method' => $method,
+                ...$currency,
             ], auth()->id());
 
             return [$repair, $payment];

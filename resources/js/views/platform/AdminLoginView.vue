@@ -9,7 +9,7 @@
 
         <div class="relative w-full max-w-sm">
             <div class="mb-8 text-center">
-                <img :src="'/icons/icon-192.png'" alt="" class="mx-auto h-14 w-14 rounded-2xl shadow-lg shadow-blue-900/50 ring-1 ring-white/10" />
+                <img :src="'/logo-dark.png'" alt="DamaTech" class="mx-auto h-20 w-20 object-contain" />
                 <h1 class="mt-4 text-2xl font-extrabold tracking-tight text-white">إدارة المنصة</h1>
                 <p class="mt-1 text-sm text-slate-400">إدارة المتاجر والاشتراكات</p>
             </div>

@@ -45,8 +45,15 @@
                 <p class="text-[11px] font-semibold text-slate-500">يُباع إلى</p>
                 <p class="mt-0.5 truncate text-sm font-bold text-slate-900">{{ doc.customer?.name || '—' }}</p>
                 <p class="mt-3 text-2xl font-bold tabular-nums text-slate-900">
-                    {{ formatMoney(doc.total) }}
-                    <span class="text-sm font-medium text-slate-500">{{ CURRENCY }}</span>
+                    <template v-if="docCurrency">{{ formatIn(doc.currency_total, docCurrency) }}</template>
+                    <template v-else>
+                        {{ formatMoney(doc.total) }}
+                        <span class="text-sm font-medium text-slate-500">{{ CURRENCY }}</span>
+                    </template>
+                </p>
+                <!-- فاتورة بعملة أخرى: ما يدخل الدفاتر بالدولار وبأي سعر. -->
+                <p v-if="docCurrency" class="mt-0.5 text-xs text-slate-500">
+                    يُقيَّد {{ formatUsd(doc.total) }} · 1 {{ CURRENCY }} = {{ formatRate(doc.exchange_rate) }} {{ docCurrency.symbol }}
                 </p>
                 <p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
                     <span>{{ formatDate(doc.invoice_date) }}</span>
@@ -114,29 +121,22 @@
                  البائع إلى شاشة السندات ليقول ما قاله للتوّ هو ما يجعل الدفتر
                  يحمل ديوناً سُدِّدت. الحقل اختياري: صفره يترك الفاتورة ذمّة. -->
             <div v-if="canCollect" class="rounded-xl border border-slate-200 p-3">
-                <label class="mb-1 block text-sm font-medium text-slate-700" for="sale-collect">المبلغ المدفوع الآن</label>
-                <div class="relative">
-                    <input
-                        id="sale-collect"
-                        v-model="form.collect_amount"
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        placeholder="0.00"
-                        :disabled="busy"
-                        class="w-full rounded-lg border px-3 py-2.5 pe-14 text-base font-semibold tabular-nums focus:outline-none focus:ring-2"
-                        :class="overCollecting
-                            ? 'border-red-300 focus:border-red-500 focus:ring-red-100'
-                            : 'border-slate-300 focus:border-blue-500 focus:ring-blue-100'"
-                    />
-                    <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs text-slate-400">{{ CURRENCY }}</span>
-                </div>
+                <label class="mb-1 block text-sm font-medium text-slate-700">المبلغ المدفوع الآن</label>
+                <!-- الزبون قد يدفع بالليرة: المبلغ يُكتب كما سُلِّم، وما يعادله
+                     بالدولار هو ما يُخصَّص على الفاتورة. -->
+                <CurrencyAmountField
+                    v-model:amount="form.collect_amount"
+                    v-model:currency-code="form.currency_code"
+                    v-model:currency-amount="form.currency_amount"
+                    v-model:exchange-rate="form.exchange_rate"
+                    :invalid="overCollecting"
+                />
                 <div class="mt-2 flex flex-wrap gap-1.5">
                     <button
                         type="button"
                         class="rounded-full border px-3 py-1 text-xs transition"
                         :class="collectIsFull ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-slate-300 text-slate-600 hover:border-blue-400 hover:text-blue-600'"
-                        @click="form.collect_amount = dueNow.toFixed(2)"
+                        @click="payInFull"
                     >دفع كامل ({{ formatUsd(dueNow) }})</button>
                     <button
                         type="button"
@@ -209,8 +209,10 @@
 
 <script setup>
 import { BASE_SYMBOL } from '../../constants/currency';
+import { formatIn, formatRate, isCurrencyConflict, isForeign, tenderFields, toBase, useCurrencies } from '../../composables/useCurrencies';
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import BaseModal from '../ui/BaseModal.vue';
+import CurrencyAmountField from '../forms/CurrencyAmountField.vue';
 import MethodPicker from '../repairs/PaymentMethodPicker.vue';
 import { salesApi } from '../../services/api';
 import { usePermissions } from '../../composables/usePermissions';
@@ -227,6 +229,8 @@ const props = defineProps({
     cancelLabel: { type: String, default: 'تراجع' },
     /** ما كُتب في حقل «المدفوع الآن» على شاشة الفاتورة، يُملأ به الحقل هنا. */
     collect: { type: [String, Number], default: '' },
+    /** المبلغ نفسه بعملة الفاتورة حين تكون بغير الدولار، كما كُتب. */
+    collectInCurrency: { type: [String, Number], default: '' },
 });
 
 const emit = defineEmits(['close', 'posted', 'stale']);
@@ -245,7 +249,50 @@ const loadError = ref('');
 const busy = ref(false);
 const error = ref('');
 const confirmButton = ref(null);
-const form = reactive({ collect_amount: '', payment_method: 'CASH' });
+const form = reactive({ ...blankCollection(), payment_method: 'CASH' });
+const currencyStore = useCurrencies();
+
+function blankCollection() {
+    return { collect_amount: '', currency_code: 'USD', currency_amount: '', exchange_rate: '1' };
+}
+
+/** The currency the invoice was priced in, or null for USD. */
+const docCurrency = computed(() => (isForeign(doc.value)
+    ? currencyStore.find(doc.value.currency_code) ?? { code: doc.value.currency_code, symbol: doc.value.currency_code, decimals: 2 }
+    : null));
+
+/**
+ * The money is most likely handed over in the currency the invoice was priced
+ * in, at today's rate — when that currency is still on offer.
+ */
+function useInvoiceCurrency() {
+    const c = docCurrency.value;
+    if (!c?.exchange_rate || c.is_active === false) return false;
+    form.currency_code = c.code;
+    form.exchange_rate = c.exchange_rate;
+    return true;
+}
+
+/**
+ * «دفع كامل»: on an untouched invoice paid in its own currency at the rate it
+ * was priced at, the exact foreign total — which the server converts to the
+ * USD total to the cent. Otherwise what is owed in USD, converted by the field.
+ */
+function payInFull() {
+    const d = doc.value;
+    const exact = d?.currency_total
+        && form.currency_code === d.currency_code
+        && Number(form.exchange_rate) === Number(d.exchange_rate)
+        && Math.abs(Number(d.remaining) - Number(d.total)) < 0.005;
+
+    if (exact) {
+        form.currency_amount = String(d.currency_total);
+        form.collect_amount = toBase(d.currency_total, form.exchange_rate);
+        return;
+    }
+
+    form.collect_amount = dueNow.value.toFixed(2);
+}
 
 const subtitle = computed(() => {
     const no = (doc.value ?? props.invoice)?.invoice_no;
@@ -323,12 +370,26 @@ async function load() {
     // ما كُتب على شاشة الفاتورة يصل إلى هنا مبدئياً لا نهائياً: الزبون قد
     // يبدّل رأيه بين الحفظ والترحيل، والرقم الأخير هو ما يُقبض.
     const prefill = Number(props.collect);
+    const typedIn = Number(props.collectInCurrency);
+
+    if (canCollect && useInvoiceCurrency() && Number.isFinite(typedIn) && typedIn > 0) {
+        // Typed in the invoice's currency on the form: keep the figure as typed.
+        form.currency_amount = String(typedIn);
+        form.collect_amount = toBase(typedIn, form.exchange_rate);
+        if (Number(form.collect_amount) > dueNow.value) payInFull();
+        return focusConfirm();
+    }
+
     form.collect_amount = canCollect && Number.isFinite(prefill) && prefill > 0
         ? String(Math.min(prefill, dueNow.value))
         : '';
 
-    // بعد رسم النموذج لا قبله: زر التأكيد لم يكن موجوداً وقت الهيكل العظمي،
-    // ومن يعمل بلوحة المفاتيح يريد Enter جاهزاً لا بحثاً عن الزر.
+    await focusConfirm();
+}
+
+// بعد رسم النموذج لا قبله: زر التأكيد لم يكن موجوداً وقت الهيكل العظمي،
+// ومن يعمل بلوحة المفاتيح يريد Enter جاهزاً لا بحثاً عن الزر.
+async function focusConfirm() {
     await nextTick();
     confirmButton.value?.focus();
 }
@@ -340,11 +401,14 @@ async function submit() {
     error.value = '';
     try {
         const data = await salesApi.post(doc.value.id, collectAmount.value > 0
-            ? { collect_amount: collectAmount.value.toFixed(2), payment_method: form.payment_method }
+            ? { collect_amount: collectAmount.value.toFixed(2), payment_method: form.payment_method, ...tenderFields(form) }
             : {});
         emit('posted', data.data ?? doc.value);
     } catch (e) {
         error.value = apiMessage(e, 'تعذّر ترحيل الفاتورة');
+        // The rate moved since the modal opened: re-read it so the field
+        // offers today's figure instead of failing the same way again.
+        if (isCurrencyConflict(e)) currencyStore.refresh();
     } finally {
         busy.value = false;
     }
@@ -356,7 +420,7 @@ watch(
         if (open) {
             doc.value = null;
             busy.value = false;
-            form.collect_amount = '';
+            Object.assign(form, blankCollection());
             form.payment_method = 'CASH';
             load();
         }

@@ -10,7 +10,9 @@ use App\Http\Resources\CustomerOptionResource;
 use App\Http\Resources\SalesInvoiceResource;
 use App\Models\Customer;
 use App\Models\SalesInvoice;
+use App\Services\CurrencyService;
 use App\Services\InvoiceService;
+use App\Support\CurrencyRules;
 use App\Support\Money;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -21,7 +23,10 @@ class SalesController extends Controller
 {
     use SearchesParties;
 
-    public function __construct(private readonly InvoiceService $invoices) {}
+    public function __construct(
+        private readonly InvoiceService $invoices,
+        private readonly CurrencyService $currencies,
+    ) {}
 
     public function index(Request $request): AnonymousResourceCollection
     {
@@ -72,7 +77,7 @@ class SalesController extends Controller
         $this->authorize('update', $sale);
         $this->invoices->deleteDraft($sale);
         $sale = $this->invoices->saveSalesDraft(
-            new SalesInvoice, $request->validated() + ['customer_id' => $request->customer_id ?? $sale->customer_id], auth()->id()
+            new SalesInvoice, $request->validated() + ['customer_id' => $request->customer_id ?? $sale->customer_id], auth()->id(), $sale
         );
         $sale->load(['customer', 'items']);
 
@@ -103,9 +108,12 @@ class SalesController extends Controller
         $data = $request->validate([
             'collect_amount' => ['nullable', 'numeric', 'gte:0'],
             'payment_method' => ['sometimes', 'in:CASH,BANK,OTHER'],
-        ]);
+            ...CurrencyRules::tendered(),
+        ], CurrencyRules::messages());
 
-        $collect = (string) ($data['collect_amount'] ?? '0');
+        // الزبون قد يدفع بالليرة: المبلغ بالدولار يُحسب هنا من المبلغ كما سُلِّم.
+        $tender = $this->currencies->tendered($data, 'collect_amount');
+        $collect = $tender['amount'];
 
         // القبض هنا يُنشئ سنداً ويعتمده، فمن لا يملك ذلك في شاشة السندات لا
         // يملكه من هذا الباب: صلاحية ترحيل فاتورة ليست صلاحية قبض مال.
@@ -122,7 +130,7 @@ class SalesController extends Controller
             $sale,
             auth()->id(),
             $collect,
-            ['payment_method' => $data['payment_method'] ?? 'CASH'],
+            ['payment_method' => $data['payment_method'] ?? 'CASH', ...$tender['currency']],
         );
         $invoice->load(['customer', 'repair', 'items.service.unit', 'items.material', 'items.unit']);
 

@@ -35,9 +35,7 @@
                 :class="rail ? 'justify-start px-3' : 'justify-between px-5'"
             >
                 <div class="flex items-center gap-3">
-                    <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 via-blue-600 to-cyan-500 text-lg shadow-md shadow-blue-500/20">
-                        📱
-                    </div>
+                    <img :src="'/logo-dark.png'" alt="DamaTech" class="h-11 w-11 shrink-0 object-contain" />
                     <div v-if="!rail" :class="labelFade">
                         <div class="flex items-center gap-1.5">
                             <span class="text-sm font-extrabold tracking-tight text-white">دماتك</span>
@@ -399,6 +397,12 @@
                     </kbd>
                 </button>
 
+                <!-- Offline / waiting-to-sync chip; hidden while online with nothing queued -->
+                <OfflineStatus />
+
+                <!-- Display Mode Toggle (Simple / Detailed) -->
+                <DisplayModeToggle :hide-label-on-mobile="true" />
+
                 <!-- Appearance: light / dark / system mode and accent color -->
                 <ThemeMenu
                     trigger-class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 shadow-2xs transition hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
@@ -445,6 +449,9 @@ import { useTheme } from '../composables/useTheme';
 import AppIcon from '../components/ui/AppIcon.vue';
 import AccountMenu from '../components/ui/AccountMenu.vue';
 import CommandPalette from '../components/ui/CommandPalette.vue';
+import DisplayModeToggle from '../components/ui/DisplayModeToggle.vue';
+import OfflineStatus from '../components/ui/OfflineStatus.vue';
+import { useOffline } from '../composables/useOffline';
 import ThemeMenu from '../components/ui/ThemeMenu.vue';
 
 const auth = useAuthStore();
@@ -982,6 +989,7 @@ watch(open, (isOpen) => {
 
 onMounted(() => {
     featuresStore.fetchFeatures();
+    useOffline().start(auth, featuresStore);
     if (document.documentElement.dir !== 'rtl') {
         document.documentElement.dir = 'rtl';
         document.documentElement.lang = 'ar';

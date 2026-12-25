@@ -302,19 +302,15 @@
 
                 <div class="grid gap-4 sm:grid-cols-2">
                     <Field label="المبلغ المقبوض الآن">
-                        <div class="relative">
-                            <input
-                                v-model="form.deposit_amount"
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                inputmode="decimal"
-                                placeholder="0.00"
-                                class="w-full rounded-lg border bg-white px-3 py-2 pe-14 text-sm font-semibold tabular-nums focus:outline-none focus:ring-2"
-                                :class="fieldClass('deposit_amount')"
-                            />
-                            <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs text-slate-400">{{ currency }}</span>
-                        </div>
+                        <!-- العربون قد يُسلَّم بالليرة: يُكتب كما سُلِّم، والخادم
+                             يقيّد ما يعادله بالدولار. -->
+                        <CurrencyAmountField
+                            v-model:amount="form.deposit_amount"
+                            v-model:currency-code="form.deposit_currency_code"
+                            v-model:currency-amount="form.deposit_currency_amount"
+                            v-model:exchange-rate="form.deposit_exchange_rate"
+                            :invalid="Boolean(errors.deposit_amount || errors.deposit_currency_amount || errors.deposit_exchange_rate)"
+                        />
                         <!-- The amounts a counter actually takes: half up
                              front, or the whole quote. Typing them out on a
                              phone keypad is the slow part of the intake. -->
@@ -404,8 +400,10 @@
 
 <script setup>
 import { BASE_SYMBOL } from '../../constants/currency';
+import { isCurrencyConflict, useCurrencies } from '../../composables/useCurrencies';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import Field from '../ui/FormField.vue';
+import CurrencyAmountField from './CurrencyAmountField.vue';
 import CustomerSelect from './CustomerSelect.vue';
 import { techniciansApi } from '../../services/api';
 import BrandSelect from './BrandSelect.vue';
@@ -470,7 +468,12 @@ const form = reactive({
     // that registers the device.
     deposit_amount: '',
     deposit_method: 'CASH',
+    deposit_currency_code: 'USD',
+    deposit_currency_amount: '',
+    deposit_exchange_rate: '1',
 });
+
+const currencyStore = useCurrencies();
 
 customType.value = !DEVICE_TYPES.includes(form.device_type);
 
@@ -681,6 +684,13 @@ async function submit() {
             delete payload.deposit_method;
         }
 
+        // A USD deposit needs none of the currency fields.
+        if (payload.deposit_amount === undefined || payload.deposit_currency_code === 'USD') {
+            delete payload.deposit_currency_code;
+            delete payload.deposit_currency_amount;
+            delete payload.deposit_exchange_rate;
+        }
+
         const body = props.repair
             ? await repairsApi.update(props.repair.id, payload)
             : await repairsApi.store(payload);
@@ -690,12 +700,16 @@ async function submit() {
         emit('saved', body.data, {
             created: !props.repair,
             paymentId: body.payment_id ?? null,
+            // Kept on this device while offline: no receipt number exists yet.
+            queued: Boolean(body.queued),
+            message: body.message,
         });
 
         if (props.repair) emit('close');
     } catch (e) {
         errors.value = apiFieldErrors(e);
         error.value = apiMessage(e, 'تعذّر الحفظ');
+        if (isCurrencyConflict(e)) currencyStore.refresh();
     } finally {
         loading.value = false;
     }

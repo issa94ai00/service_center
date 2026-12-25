@@ -62,6 +62,18 @@ class ReportsController extends Controller
     }
 
     /**
+     * Cash held in each currency: opening, received, paid out and closing.
+     */
+    public function cashByCurrency(ReportRequest $request): JsonResponse
+    {
+        $period = $request->validate($request->periodRules(), $request->messages());
+
+        return response()->json([
+            'data' => $this->reports->cashByCurrency($period['from'], $period['to']),
+        ]);
+    }
+
+    /**
      * Outstanding customer balances (what the company is owed).
      */
     public function receivables(ReportRequest $request): JsonResponse

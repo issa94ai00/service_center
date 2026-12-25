@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia';
 import { authApi } from '../services/api';
+import { forgetReads } from '../services/offline/readCache';
+import { setOutboxUser } from '../services/offline/outbox';
 
 export const useAuthStore = defineStore('auth', {
     state: () => ({
@@ -26,6 +28,7 @@ export const useAuthStore = defineStore('auth', {
             } catch {
                 this.user = null;
             } finally {
+                setOutboxUser(this.user?.id);
                 this.initialized = true;
             }
         },
@@ -34,7 +37,10 @@ export const useAuthStore = defineStore('auth', {
             this.loading = true;
             try {
                 const { user } = await authApi.login(credentials);
+                // The offline copy of the last user's screens is not this user's to see.
+                await forgetReads();
                 this.user = user;
+                setOutboxUser(user?.id);
                 this.initialized = true;
             } finally {
                 this.loading = false;
@@ -45,6 +51,9 @@ export const useAuthStore = defineStore('auth', {
             try {
                 await authApi.logout();
             } finally {
+                // Unsent entries stay on the device and go out at this user's next sign-in.
+                await forgetReads();
+                setOutboxUser(null);
                 this.user = null;
                 this.initialized = true;
             }

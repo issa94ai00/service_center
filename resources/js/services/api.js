@@ -545,8 +545,15 @@ export const paymentsApi = {
         return data;
     },
 
+    /**
+     * A customer receipt is only a draft until posted, so one made offline is
+     * kept and sent later. Supplier payments and technician payouts are not.
+     */
     async store(payload) {
-        const { data } = await api.post('/payments', payload);
+        const offline = payload.payment_type === 'CUSTOMER'
+            ? { kind: 'payment', label: `سند قبض ${payload.amount} $` }
+            : undefined;
+        const { data } = await api.post('/payments', payload, { offline });
         return data;
     },
 
@@ -615,7 +622,9 @@ export const expensesApi = {
     },
 
     async store(payload) {
-        const { data } = await api.post('/expenses', payload);
+        const { data } = await api.post('/expenses', payload, {
+            offline: { kind: 'expense', label: `مصروف ${payload.amount} $${payload.payee ? ` · ${payload.payee}` : ''}` },
+        });
         return data;
     },
 
@@ -642,7 +651,13 @@ export const repairsApi = {
     },
 
     async store(payload) {
-        const { data } = await api.post('/repairs', payload);
+        const { data } = await api.post('/repairs', payload, {
+            offline: {
+                kind: 'repair',
+                label: `استلام جهاز ${[payload.device_type, payload.brand, payload.model].filter(Boolean).join(' ')}`,
+                stamp: 'received_at',
+            },
+        });
         return data;
     },
 
@@ -784,7 +799,8 @@ export const inventoryApi = {
 export const dashboardApi = {
     async index(params = {}) {
         const { data } = await api.get('/dashboard', { params });
-        return data.data;
+        // Served from this device's copy while offline: keep the tag that says how old.
+        return data._offline ? { ...data.data, _offline: data._offline } : data.data;
     },
 };
 
@@ -806,6 +822,11 @@ export const reportsApi = {
 
     async profitSummary(params = {}) {
         const { data } = await api.get('/reports/profit-summary', { params });
+        return data.data;
+    },
+
+    async cashByCurrency(params = {}) {
+        const { data } = await api.get('/reports/cash-by-currency', { params });
         return data.data;
     },
 

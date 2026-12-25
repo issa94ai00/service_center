@@ -65,9 +65,8 @@
             <router-link :to="{ name: 'landing' }" class="mx-auto mb-6 flex w-fit items-center gap-3 focus-ring">
                 <img
                     :src="LOGO"
-                    alt=""
-                    class="h-11 w-11 rounded-xl ring-1 shadow-md shadow-blue-500/20"
-                    :class="isDark ? 'ring-white/15' : 'ring-slate-200'"
+                    alt="DamaTech"
+                    class="h-12 w-12 object-contain"
                 />
                 <span class="text-base font-extrabold" :class="isDark ? 'text-white' : 'text-slate-900'">
                     {{ t.brand.name }}
@@ -328,7 +327,7 @@ import { useI18n } from '../../composables/useI18n';
 const { isDark, toggleTheme } = useTheme();
 const { t, isAr, toggleLocale } = useI18n();
 
-const LOGO = '/icons/icon-192.png';
+const LOGO = '/logo-dark.png';
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 const currentYear = new Date().getFullYear();
 

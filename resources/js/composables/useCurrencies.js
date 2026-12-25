@@ -76,6 +76,21 @@ export function isForeign(row) {
     return Boolean(row?.currency_code) && row.currency_code !== BASE_CURRENCY.code;
 }
 
+/**
+ * The currency fields a counter collection (sale post, repair deposit,
+ * hand-over) sends next to its USD amount. Empty for plain USD.
+ */
+export function tenderFields({ currency_code, currency_amount, exchange_rate }) {
+    if (!currency_code || currency_code === BASE_CURRENCY.code) return {};
+    return { currency_code, currency_amount, exchange_rate };
+}
+
+/** The server refused because a rate moved or a currency was switched off. */
+export function isCurrencyConflict(error) {
+    const field = error?.response?.data?.field;
+    return field === 'exchange_rate' || field === 'currency_code';
+}
+
 export function useCurrencies() {
     if (!loaded) {
         loaded = true;

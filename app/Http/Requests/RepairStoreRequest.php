@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Enums\RepairStatus;
+use App\Support\CurrencyRules;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -46,12 +47,15 @@ class RepairStoreRequest extends FormRequest
             // the fact goes through the settlement endpoints.
             'deposit_amount' => ['nullable', 'numeric', 'gt:0', 'max:99999999999'],
             'deposit_method' => ['nullable', 'in:CASH,BANK,OTHER'],
+            // عربون بالليرة أو بغيرها: المبلغ كما سُلِّم، ويحسب الخادم ما
+            // يعادله بالدولار.
+            ...CurrencyRules::tendered('deposit_'),
         ];
     }
 
     public function messages(): array
     {
-        return [
+        return CurrencyRules::messages('deposit_') + [
             'deposit_amount.gt' => 'العربون يجب أن يكون أكبر من صفر، أو اتركه فارغاً.',
         ];
     }

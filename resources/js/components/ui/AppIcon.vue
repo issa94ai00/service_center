@@ -79,6 +79,8 @@ const ICONS = {
     pause: '<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>',
     play: '<circle cx="12" cy="12" r="9"/><path d="m10 8.5 5 3.5-5 3.5z"/>',
     message: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+    cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9Z"/>',
+    'cloud-off': '<path d="m2 2 20 20"/><path d="M5.8 5.8A7 7 0 0 0 9 19h8.5c.6 0 1.2-.1 1.7-.3"/><path d="M22 15.5A4.5 4.5 0 0 0 17.5 11h-1.8A7 7 0 0 0 9.3 5.1"/>',
 };
 
 const inner = computed(() => ICONS[props.name] || '');

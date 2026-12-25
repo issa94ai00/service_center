@@ -284,6 +284,13 @@
                             :show-services="showServices"
                         />
 
+                        <!-- Cash held per currency -->
+                        <CashByCurrencyReport
+                            v-else-if="current === 'cash'"
+                            :report="cashReport"
+                            :to="filters.to"
+                        />
+
                         <!-- Low Stock Alerts -->
                         <LowStockReport
                             v-else-if="current === 'low-stock'"
@@ -348,6 +355,7 @@ import LowStockReport from '../../components/reports/LowStockReport.vue';
 import ProfitReport from '../../components/reports/ProfitReport.vue';
 import PartyBalancesReport from '../../components/reports/PartyBalancesReport.vue';
 import TechnicianAccountsReport from '../../components/reports/TechnicianAccountsReport.vue';
+import CashByCurrencyReport from '../../components/reports/CashByCurrencyReport.vue';
 import PeriodSummaryReport from '../../components/reports/PeriodSummaryReport.vue';
 import StockMovementsReport from '../../components/reports/StockMovementsReport.vue';
 import { materialsApi, reportsApi } from '../../services/api';
@@ -356,6 +364,7 @@ import { useToast } from '../../composables/useToast';
 import { csvNumber, downloadCsv } from '../../utils/csv';
 import { isoDate } from '../../utils/format';
 import { BASE_SYMBOL } from '../../constants/currency';
+import { paymentMethodLabel } from '../../constants/paymentMethods';
 import { usePermissions } from '../../composables/usePermissions';
 import { useFeaturesStore } from '../../stores/features';
 
@@ -380,6 +389,14 @@ const allTabs = [
         badge: 'جديد',
         unit: 'يوم',
         hint: 'تقرير الأرباح الشامل: الإيرادات، تكلفة المواد المباعة، المصاريف التشغيلية، وصافي الربح المحقق',
+    },
+    {
+        key: 'cash',
+        group: 'finance',
+        icon: '💵',
+        label: 'النقد حسب العملة',
+        unit: 'عملة',
+        hint: 'ما في الصندوق بكل عملة: رصيد أول المدة، المقبوض، المدفوع، ورصيد آخرها',
     },
     {
         key: 'sales',
@@ -472,6 +489,8 @@ const tabs = allTabs.filter(tabAllowed);
 const categories = categoryOptions.filter((cat) => cat.key === 'all' || tabs.some((tab) => tab.group === cat.key));
 
 const periodTabs = ['sales', 'purchases'];
+/** Tabs that need a bounded period, like the profit report. */
+const datedTabs = ['profit', 'cash', ...periodTabs];
 const partyTabs = ['receivables', 'payables'];
 const technicianTabs = ['technicians', 'technician-repairs'];
 
@@ -504,6 +523,7 @@ let requestId = 0;
 let pagedError = null;
 
 const profitSummaryData = ref(null);
+const cashReport = ref(null);
 const lowStock = ref([]);
 const summary = ref(null);
 const materials = ref([]);
@@ -559,8 +579,7 @@ function setCategory(catKey) {
 const activeTab = computed(() => tabs.find((tab) => tab.key === current.value) ?? tabs[0]);
 
 const showDates = computed(() =>
-    current.value === 'profit'
-    || periodTabs.includes(current.value)
+    datedTabs.includes(current.value)
     || technicianTabs.includes(current.value)
     || current.value === 'stock-movements'
 );
@@ -618,6 +637,7 @@ const isEmpty = computed(() => {
             && !Number(profitSummaryData.value.technician_commissions?.total)
         );
     }
+    if (current.value === 'cash') return !cashReport.value?.currencies?.length;
     if (current.value === 'low-stock') return !lowStock.value.length;
     if (periodTabs.includes(current.value)) return !summary.value || !Number(summary.value.count);
     return !pagedRows.value.length;
@@ -632,6 +652,10 @@ const emptyState = computed(() => {
             title: 'لا توجد حركات أرباح أو مصاريف في هذه الفترة',
             hint: filtered ? 'جرّب توسيع نطاق التواريخ أو اختيار فترة أخرى' : 'ستظهر أرباح وتكاليف الفواتير المعتمدة هنا فور تسجيلها',
         };
+    }
+
+    if (current.value === 'cash') {
+        return { icon: '💵', title: 'لا حركة نقد حتى نهاية هذه الفترة', hint: 'تظهر هنا السندات والمصاريف المعتمدة بعملاتها' };
     }
 
     if (current.value === 'low-stock') {
@@ -778,7 +802,7 @@ function selectTab(key) {
 
     // Only the movement log may run without a period; carrying its empty dates
     // into a summary would just bounce off the API's "from is required".
-    if ((key === 'profit' || periodTabs.includes(key)) && (!filters.from || !filters.to)) {
+    if (datedTabs.includes(key) && (!filters.from || !filters.to)) {
         const fallback = defaults();
         filters.from = fallback.from;
         filters.to = fallback.to;
@@ -871,7 +895,7 @@ function requestParams(overrides = {}) {
         return filters.search ? { search: filters.search } : {};
     }
 
-    if (current.value === 'profit' || periodTabs.includes(current.value)) {
+    if (datedTabs.includes(current.value)) {
         return { from: filters.from, to: filters.to };
     }
 
@@ -914,6 +938,8 @@ async function load() {
     try {
         if (current.value === 'profit') {
             profitSummaryData.value = await reportsApi.profitSummary(requestParams());
+        } else if (current.value === 'cash') {
+            cashReport.value = await reportsApi.cashByCurrency(requestParams());
         } else if (current.value === 'low-stock') {
             lowStock.value = await reportsApi.lowStock(requestParams());
         } else if (periodTabs.includes(current.value)) {
@@ -1010,6 +1036,27 @@ async function exportPayload() {
                 { label: `صافي الربح (${BASE_SYMBOL})`, value: (row) => csvNumber(row.net_profit) },
                 { label: 'هامش الربح', value: (row) => row.margin },
             ].filter(Boolean),
+            rows,
+        };
+    }
+
+    if (current.value === 'cash') {
+        const rows = (cashReport.value?.currencies ?? []).flatMap((c) => [
+            ...c.by_method.map((m) => ({ ...m, code: c.code, method: paymentMethodLabel(m.method) })),
+            { code: c.code, method: 'الإجمالي', opening: c.opening, received: c.received, paid: c.paid, closing: c.closing, closing_usd: c.closing_usd },
+        ]);
+
+        return {
+            filename: `cash-by-currency-${filters.from}_${filters.to}`,
+            columns: [
+                { label: 'العملة', value: (row) => row.code },
+                { label: 'طريقة الدفع', value: (row) => row.method },
+                { label: 'رصيد أول المدة', value: (row) => csvNumber(row.opening) },
+                { label: 'المقبوض', value: (row) => csvNumber(row.received) },
+                { label: 'المدفوع', value: (row) => csvNumber(row.paid) },
+                { label: 'رصيد آخر المدة', value: (row) => csvNumber(row.closing) },
+                { label: `ما يعادله (${BASE_SYMBOL})`, value: (row) => (row.closing_usd === undefined ? '' : csvNumber(row.closing_usd)) },
+            ],
             rows,
         };
     }

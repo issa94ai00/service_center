@@ -26,6 +26,13 @@ class SalesInvoiceResource extends JsonResource
             'status' => $this->status,
             'discount_type' => $this->discount_type,
             'discount_value' => $this->discount_value,
+            // The books are USD; these say what the invoice was priced in
+            // and its figures in that currency (null on a USD invoice).
+            'currency_code' => $this->currency_code ?? 'USD',
+            'exchange_rate' => $this->exchange_rate,
+            'currency_subtotal' => $this->currency_subtotal,
+            'currency_discount_amount' => $this->currency_discount_amount,
+            'currency_total' => $this->currency_total,
             'discount_amount' => $this->discount_amount,
             'subtotal' => $this->subtotal,
             'total' => $this->total,

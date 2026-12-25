@@ -2,33 +2,120 @@
     <div class="space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
-                <h1 class="text-xl font-bold text-slate-900">{{ copy.title }}</h1>
-                <p class="text-sm text-slate-500">{{ copy.subtitle }}</p>
+                <h1 class="text-xl font-bold text-slate-900 dark:text-white">{{ copy.title }}</h1>
+                <p class="text-sm text-slate-500 dark:text-slate-400">{{ copy.subtitle }}</p>
             </div>
-            <button v-if="can(copy.permission)" type="button"
-                class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-orange-700"
-                @click="openFinder">+ مرتجع جديد</button>
+            <div class="flex flex-wrap items-center gap-2">
+                <DisplayModeToggle />
+                <button
+                    v-if="can(copy.permission)"
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-orange-700 active:scale-[0.98]"
+                    @click="openFinder"
+                >
+                    <span class="text-base leading-none">＋</span>
+                    <span>مرتجع جديد</span>
+                </button>
+            </div>
         </div>
 
-        <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div class="flex flex-wrap items-center gap-3 border-b border-slate-200 p-4">
+        <div class="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
+            <div class="flex flex-wrap items-center gap-3 border-b border-slate-200 dark:border-slate-800 p-4">
                 <input v-model.trim="search" type="search" placeholder="رقم المرتجع أو الفاتورة..."
-                    class="w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" />
-                <div class="flex rounded-lg border border-slate-300 p-0.5 text-sm">
+                    class="w-full max-w-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-900/40" />
+                <div class="flex rounded-lg border border-slate-300 dark:border-slate-700 p-0.5 text-sm">
                     <button v-for="option in STATUSES" :key="option.value" type="button"
                         class="rounded-md px-3 py-1.5 font-medium transition"
-                        :class="statusFilter === option.value ? 'bg-slate-900 text-white' : 'text-slate-500 hover:text-slate-800'"
+                        :class="statusFilter === option.value ? 'bg-slate-900 dark:bg-slate-700 text-white' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'"
                         @click="statusFilter = option.value">{{ option.label }}</button>
                 </div>
                 <input v-model="from" type="date" title="من تاريخ"
-                    class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+                    class="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-white focus:border-blue-500 focus:outline-none" />
                 <input v-model="to" type="date" title="إلى تاريخ"
-                    class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+                    class="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-white focus:border-blue-500 focus:outline-none" />
             </div>
 
-            <div class="overflow-x-auto">
+            <!-- Simple Mode: Modern Cards -->
+            <div v-if="isSimple" class="p-4">
+                <div v-if="loading && !items.length" class="py-12 text-center text-xs font-semibold text-slate-400">
+                    جارٍ التحميل...
+                </div>
+                <div v-else-if="!items.length" class="py-12 text-center">
+                    <p class="text-3xl" aria-hidden="true">↩️</p>
+                    <p class="mt-2 text-sm font-semibold text-slate-700 dark:text-slate-300">لا توجد مرتجعات</p>
+                    <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{{ copy.emptyHint }}</p>
+                </div>
+                <div v-else class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                    <div
+                        v-for="row in items"
+                        :key="row.id"
+                        class="group relative flex flex-col justify-between rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/40 p-4 transition hover:border-blue-400 dark:hover:border-blue-600 hover:bg-white dark:hover:bg-slate-850 hover:shadow-xs"
+                        :class="row.status === 'CANCELLED' ? 'opacity-70' : ''"
+                    >
+                        <div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-mono text-xs font-bold text-slate-900 dark:text-white" dir="ltr">
+                                    {{ row.return_no }}
+                                </span>
+                                <StatusBadge :status="row.status" />
+                            </div>
+
+                            <div class="mt-2.5 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                                <span class="font-medium text-slate-700 dark:text-slate-300 truncate max-w-[60%]">
+                                    {{ party(row)?.name || '—' }}
+                                </span>
+                                <span class="font-mono text-[11px]" dir="ltr">
+                                    {{ row.invoice?.invoice_no || 'بدون فاتورة' }}
+                                </span>
+                            </div>
+
+                            <p v-if="row.reason" class="mt-2 text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                                {{ row.reason }}
+                            </p>
+
+                            <div class="mt-3 flex items-center justify-between border-t border-slate-100 dark:border-slate-800/80 pt-2.5">
+                                <span class="text-xs text-slate-500 dark:text-slate-400">القيمة:</span>
+                                <span
+                                    class="text-base font-black tabular-nums text-slate-900 dark:text-white"
+                                    :class="row.status === 'CANCELLED' ? 'line-through text-slate-400' : ''"
+                                >
+                                    {{ formatUsd(row.total) }}
+                                </span>
+                            </div>
+
+                            <div class="mt-2">
+                                <SettlementChips :row="row" :kind="kind" />
+                            </div>
+                        </div>
+
+                        <div class="mt-4 flex items-center justify-between border-t border-slate-100 dark:border-slate-800/80 pt-2.5 text-xs font-semibold">
+                            <span class="text-[11px] text-slate-400" dir="ltr">{{ row.return_date }}</span>
+                            <div class="flex items-center gap-3">
+                                <button
+                                    type="button"
+                                    class="text-blue-600 dark:text-blue-400 hover:underline"
+                                    @click="openDetail(row)"
+                                >
+                                    عرض
+                                </button>
+                                <button
+                                    v-if="row.status === 'POSTED' && can(copy.permission)"
+                                    type="button"
+                                    class="text-rose-600 dark:text-rose-400 hover:underline"
+                                    @click="cancel(row)"
+                                >
+                                    إلغاء
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Detailed Mode: Full Table -->
+            <div v-else class="overflow-x-auto">
                 <table class="w-full text-right text-sm">
-                    <thead class="bg-slate-50 text-xs font-semibold text-slate-500">
+                    <thead class="bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400">
                         <tr>
                             <th class="px-4 py-3">رقم المرتجع</th>
                             <th class="px-4 py-3">الفاتورة</th>
@@ -41,30 +128,30 @@
                             <th class="px-4 py-3">إجراءات</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-100">
+                    <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                         <tr v-if="loading && !items.length" class="text-slate-400"><td colspan="9" class="px-4 py-8 text-center">جارٍ التحميل...</td></tr>
                         <tr v-else-if="!items.length">
                             <td colspan="9" class="px-4 py-12 text-center">
                                 <p class="text-3xl" aria-hidden="true">↩️</p>
-                                <p class="mt-2 text-sm font-semibold text-slate-700">لا توجد مرتجعات</p>
-                                <p class="mt-1 text-xs text-slate-500">{{ copy.emptyHint }}</p>
+                                <p class="mt-2 text-sm font-semibold text-slate-700 dark:text-slate-300">لا توجد مرتجعات</p>
+                                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{{ copy.emptyHint }}</p>
                             </td>
                         </tr>
-                        <tr v-for="row in items" :key="row.id" class="hover:bg-slate-50" :class="row.status === 'CANCELLED' ? 'text-slate-400' : ''">
-                            <td class="px-4 py-3 font-semibold text-slate-900" dir="ltr">{{ row.return_no }}</td>
+                        <tr v-for="row in items" :key="row.id" class="hover:bg-slate-50 dark:hover:bg-slate-800/50" :class="row.status === 'CANCELLED' ? 'text-slate-400 dark:text-slate-500' : ''">
+                            <td class="px-4 py-3 font-semibold text-slate-900 dark:text-white" dir="ltr">{{ row.return_no }}</td>
                             <td class="px-4 py-3" dir="ltr">{{ row.invoice?.invoice_no || '—' }}</td>
-                            <td class="px-4 py-3 text-slate-600">{{ party(row)?.name || '—' }}</td>
-                            <td class="px-4 py-3 text-slate-600" dir="ltr">{{ row.return_date }}</td>
-                            <td class="max-w-[12rem] truncate px-4 py-3 text-slate-600" :title="row.reason">{{ row.reason }}</td>
+                            <td class="px-4 py-3 text-slate-600 dark:text-slate-400">{{ party(row)?.name || '—' }}</td>
+                            <td class="px-4 py-3 text-slate-600 dark:text-slate-400" dir="ltr">{{ row.return_date }}</td>
+                            <td class="max-w-[12rem] truncate px-4 py-3 text-slate-600 dark:text-slate-400" :title="row.reason">{{ row.reason }}</td>
                             <td class="px-4 py-3 text-left font-semibold tabular-nums"
                                 :class="row.status === 'CANCELLED' ? 'line-through' : ''">{{ formatUsd(row.total) }}</td>
                             <td class="px-4 py-3"><SettlementChips :row="row" :kind="kind" /></td>
                             <td class="px-4 py-3"><StatusBadge :status="row.status" /></td>
                             <td class="px-4 py-3">
                                 <div class="flex items-center gap-3 whitespace-nowrap">
-                                    <button class="text-slate-500 hover:text-slate-900" @click="openDetail(row)">عرض</button>
+                                    <button class="text-blue-600 dark:text-blue-400 hover:underline" @click="openDetail(row)">عرض</button>
                                     <button v-if="row.status === 'POSTED' && can(copy.permission)"
-                                        class="text-red-600 hover:text-red-800" @click="cancel(row)">إلغاء</button>
+                                        class="text-red-600 hover:text-red-800 dark:text-red-400" @click="cancel(row)">إلغاء</button>
                                 </div>
                             </td>
                         </tr>
@@ -213,10 +300,13 @@ import { useToast } from '../../composables/useToast';
 import BaseModal from '../../components/ui/BaseModal.vue';
 import StatusBadge from '../../components/ui/StatusBadge.vue';
 import InfiniteScrollFooter from '../../components/ui/InfiniteScrollFooter.vue';
+import DisplayModeToggle from '../../components/ui/DisplayModeToggle.vue';
 import ReturnModal from '../../components/returns/ReturnModal.vue';
 import { paymentMethodLabel } from '../../constants/paymentMethods';
 import { apiMessage, formatQty, formatUsd } from '../../utils/format';
+import { useDisplayMode } from '../../composables/useDisplayMode';
 
+const { isSimple, isDetailed } = useDisplayMode();
 const route = useRoute();
 const { can } = usePermissions();
 const toast = useToast();

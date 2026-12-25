@@ -45,8 +45,15 @@
                 <p class="text-[11px] font-semibold text-slate-500">يُشترى من</p>
                 <p class="mt-0.5 truncate text-sm font-bold text-slate-900">{{ doc.supplier?.name || '—' }}</p>
                 <p class="mt-3 text-2xl font-bold tabular-nums text-slate-900">
-                    {{ formatMoney(doc.total) }}
-                    <span class="text-sm font-medium text-slate-500">{{ CURRENCY }}</span>
+                    <template v-if="docCurrency">{{ formatIn(doc.currency_total, docCurrency) }}</template>
+                    <template v-else>
+                        {{ formatMoney(doc.total) }}
+                        <span class="text-sm font-medium text-slate-500">{{ CURRENCY }}</span>
+                    </template>
+                </p>
+                <!-- فاتورة بعملة أخرى: ما يدخل الدفاتر بالدولار وبأي سعر. -->
+                <p v-if="docCurrency" class="mt-0.5 text-xs text-slate-500">
+                    يُقيَّد {{ formatUsd(doc.total) }} · 1 {{ CURRENCY }} = {{ formatRate(doc.exchange_rate) }} {{ docCurrency.symbol }}
                 </p>
                 <p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
                     <span>{{ formatDate(doc.purchase_date) }}</span>
@@ -149,6 +156,7 @@
 
 <script setup>
 import { BASE_SYMBOL } from '../../constants/currency';
+import { formatIn, formatRate, isForeign, useCurrencies } from '../../composables/useCurrencies';
 import { computed, nextTick, ref, watch } from 'vue';
 import BaseModal from '../ui/BaseModal.vue';
 import { purchasesApi } from '../../services/api';
@@ -168,6 +176,13 @@ const props = defineProps({
 const emit = defineEmits(['close', 'posted', 'stale']);
 
 const CURRENCY = BASE_SYMBOL;
+
+const currencyStore = useCurrencies();
+
+/** The currency the invoice was priced in, or null for USD. */
+const docCurrency = computed(() => (isForeign(doc.value)
+    ? currencyStore.find(doc.value.currency_code) ?? { code: doc.value.currency_code, symbol: doc.value.currency_code, decimals: 2 }
+    : null));
 
 const doc = ref(null);
 const loading = ref(false);

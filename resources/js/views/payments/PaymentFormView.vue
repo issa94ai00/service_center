@@ -957,7 +957,8 @@ async function submit() {
             ? await paymentsApi.update(route.params.id, payload())
             : await paymentsApi.store(payload());
 
-        toast.success(data.message || 'تم حفظ المسودة');
+        if (data.queued) toast.info(data.message, { timeout: 6000 });
+        else toast.success(data.message || 'تم حفظ المسودة');
         router.replace({ name: 'payments', query: { type: form.payment_type } });
     } catch (e) {
         error.value = apiMessage(e, 'تعذّر الحفظ');

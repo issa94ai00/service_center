@@ -1,17 +1,22 @@
 <template>
     <div class="space-y-5">
+        <!-- Header -->
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
-                <h1 class="text-xl font-bold text-slate-900">المخزون</h1>
-                <p class="text-sm text-slate-500">أرصدة المواد وتسويات الجرد وحركة كل مادة</p>
+                <h1 class="text-xl font-bold text-slate-900 dark:text-white">المخزون</h1>
+                <p class="text-sm text-slate-500 dark:text-slate-400">أرصدة المواد وتسويات الجرد وحركة كل مادة</p>
             </div>
-            <button
-                v-if="can('inventory.adjust')"
-                class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-                @click="openAdjustment()"
-            >
-                + تسوية مخزون
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+                <DisplayModeToggle />
+                <button
+                    v-if="can('inventory.adjust')"
+                    class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 active:scale-[0.98]"
+                    @click="openAdjustment()"
+                >
+                    <span class="text-base leading-none">＋</span>
+                    <span>تسوية مخزون</span>
+                </button>
+            </div>
         </div>
 
         <div v-if="error" class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -69,7 +74,94 @@
                 </button>
             </div>
 
-            <div class="overflow-x-auto">
+            <!-- Simple Mode: Modern Material Cards -->
+            <div v-if="isSimple" class="p-4">
+                <div v-if="loading && !(tab === 'stock' ? rows : adjustments).length" class="py-12 text-center text-xs font-semibold text-slate-400">
+                    جارٍ التحميل...
+                </div>
+                <div v-else-if="!rows.length" class="py-12 text-center text-xs font-semibold text-slate-400">
+                    لا توجد مواد مطابقة للبحث
+                </div>
+                <div v-else class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                    <div
+                        v-for="row in rows"
+                        :key="row.id"
+                        class="group relative flex flex-col justify-between rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/40 p-4 transition hover:border-blue-400 dark:hover:border-blue-600 hover:bg-white dark:hover:bg-slate-850 hover:shadow-xs"
+                    >
+                        <div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-mono text-xs font-bold text-slate-500 dark:text-slate-400" dir="ltr">
+                                    {{ row.sku || '—' }}
+                                </span>
+                                <span
+                                    v-if="row.is_out_of_stock"
+                                    class="rounded-md bg-rose-50 dark:bg-rose-950/80 px-2 py-0.5 text-[11px] font-bold text-rose-700 dark:text-rose-300"
+                                >
+                                    نافدة
+                                </span>
+                                <span
+                                    v-else-if="row.is_low"
+                                    class="rounded-md bg-amber-50 dark:bg-amber-950/80 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:text-amber-300"
+                                >
+                                    قرب النفاد
+                                </span>
+                                <span
+                                    v-else
+                                    class="rounded-md bg-emerald-50 dark:bg-emerald-950/80 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300"
+                                >
+                                    متوفر
+                                </span>
+                            </div>
+
+                            <div class="mt-2.5">
+                                <p class="text-xs font-bold text-slate-900 dark:text-white">{{ row.name }}</p>
+                                <p v-if="row.category" class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{{ row.category }}</p>
+                            </div>
+
+                            <div class="mt-3 flex items-baseline justify-between border-t border-slate-100 dark:border-slate-800/80 pt-2.5">
+                                <div>
+                                    <span class="text-[11px] text-slate-500 dark:text-slate-400">الرصيد:</span>
+                                    <span
+                                        class="ms-1.5 text-base font-black tabular-nums"
+                                        :class="row.is_out_of_stock ? 'text-rose-600 dark:text-rose-400' : row.is_low ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-white'"
+                                    >
+                                        {{ formatQty(row.stock_quantity) }} {{ row.unit || '' }}
+                                    </span>
+                                </div>
+                                <div class="text-left text-[11px] text-slate-500 dark:text-slate-400">
+                                    <span>الحد: {{ formatQty(row.min_stock) }}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800/80 pt-2.5 text-xs font-semibold">
+                            <span class="text-[11px] font-mono text-slate-600 dark:text-slate-300">
+                                قيمة: {{ formatMoney(row.stock_value) }}
+                            </span>
+                            <div class="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    class="text-blue-600 dark:text-blue-400 hover:underline"
+                                    @click="openHistory(row)"
+                                >
+                                    الحركة
+                                </button>
+                                <button
+                                    v-if="can('inventory.adjust')"
+                                    type="button"
+                                    class="text-slate-600 dark:text-slate-300 hover:underline"
+                                    @click="openAdjustment(row)"
+                                >
+                                    تسوية
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Detailed Mode: Full Table -->
+            <div v-else class="overflow-x-auto">
                 <table class="w-full text-right text-sm">
                     <thead class="bg-slate-50 text-xs font-semibold text-slate-500">
                         <tr>
@@ -131,10 +223,65 @@
         </div>
 
         <!-- ------------------------------------------------------ adjustments -->
-        <div v-else class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div class="overflow-x-auto">
+        <div v-else class="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
+            <!-- Simple Mode: Modern Adjustment Cards -->
+            <div v-if="isSimple" class="p-4">
+                <div v-if="loading && !adjustments.length" class="py-12 text-center text-xs font-semibold text-slate-400">
+                    جارٍ التحميل...
+                </div>
+                <div v-else-if="!adjustments.length" class="py-12 text-center text-xs font-semibold text-slate-400">
+                    لا توجد تسويات
+                </div>
+                <div v-else class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                    <div
+                        v-for="adj in adjustments"
+                        :key="adj.id"
+                        class="flex flex-col justify-between rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/40 p-4 transition hover:border-blue-400 dark:hover:border-blue-600 hover:bg-white dark:hover:bg-slate-850 hover:shadow-xs"
+                    >
+                        <div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-mono text-xs font-bold text-slate-900 dark:text-white" dir="ltr">
+                                    {{ adj.adjustment_no }}
+                                </span>
+                                <StatusBadge :status="adj.status" />
+                            </div>
+
+                            <p class="mt-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                                {{ adj.reason }}
+                            </p>
+                            <p v-if="adj.cancellation_reason" class="mt-1 text-[11px] text-red-600 dark:text-red-400">
+                                إلغاء: {{ adj.cancellation_reason }}
+                            </p>
+
+                            <div class="mt-3 space-y-1 rounded-lg bg-white/70 dark:bg-slate-900/60 p-2.5 text-xs border border-slate-100 dark:border-slate-800">
+                                <div v-for="item in adj.items" :key="item.id" class="flex items-center justify-between text-[11px]">
+                                    <span class="truncate font-medium text-slate-700 dark:text-slate-300">{{ item.material }}</span>
+                                    <span :class="item.direction === 'IN' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'" class="font-bold tabular-nums ms-2">
+                                        {{ item.direction === 'IN' ? '+' : '−' }}{{ formatQty(item.quantity) }} {{ item.unit || '' }}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mt-4 flex items-center justify-between border-t border-slate-100 dark:border-slate-800/80 pt-2.5 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span dir="ltr">{{ adj.posted_at || adj.created_at }}</span>
+                            <button
+                                v-if="adj.status === 'POSTED' && can('inventory.adjust')"
+                                type="button"
+                                class="font-semibold text-rose-600 dark:text-rose-400 hover:underline"
+                                @click="cancelAdjustment(adj)"
+                            >
+                                إلغاء التسوية
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Detailed Mode: Full Table -->
+            <div v-else class="overflow-x-auto">
                 <table class="w-full text-right text-sm">
-                    <thead class="bg-slate-50 text-xs font-semibold text-slate-500">
+                    <thead class="bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400">
                         <tr>
                             <th class="px-4 py-3">الرقم</th>
                             <th class="px-4 py-3">السبب</th>
@@ -145,29 +292,29 @@
                             <th class="px-4 py-3"></th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-100">
+                    <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                         <tr v-if="loading && !(tab === 'stock' ? rows : adjustments).length" class="text-slate-400"><td colspan="7" class="px-4 py-8 text-center">جارٍ التحميل...</td></tr>
                         <tr v-else-if="!adjustments.length" class="text-slate-400"><td colspan="7" class="px-4 py-8 text-center">لا توجد تسويات</td></tr>
-                        <tr v-for="adj in adjustments" :key="adj.id" class="align-top">
-                            <td class="px-4 py-3 font-semibold text-slate-900" dir="ltr">{{ adj.adjustment_no }}</td>
-                            <td class="px-4 py-3 text-slate-700">
+                        <tr v-for="adj in adjustments" :key="adj.id" class="align-top hover:bg-slate-50/50 dark:hover:bg-slate-800/50">
+                            <td class="px-4 py-3 font-semibold text-slate-900 dark:text-white" dir="ltr">{{ adj.adjustment_no }}</td>
+                            <td class="px-4 py-3 text-slate-700 dark:text-slate-300">
                                 {{ adj.reason }}
-                                <div v-if="adj.cancellation_reason" class="text-xs text-red-600">إلغاء: {{ adj.cancellation_reason }}</div>
+                                <div v-if="adj.cancellation_reason" class="text-xs text-red-600 dark:text-red-400">إلغاء: {{ adj.cancellation_reason }}</div>
                             </td>
-                            <td class="px-4 py-3 text-slate-600">
+                            <td class="px-4 py-3 text-slate-600 dark:text-slate-300">
                                 <div v-for="item in adj.items" :key="item.id" class="whitespace-nowrap text-xs">
-                                    <span :class="item.direction === 'IN' ? 'text-emerald-700' : 'text-red-600'">
+                                    <span :class="item.direction === 'IN' ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'">
                                         {{ item.direction === 'IN' ? '+' : '−' }}{{ formatQty(item.quantity) }}
                                     </span>
                                     {{ item.unit || '' }} — {{ item.material }}
                                 </div>
                             </td>
-                            <td class="px-4 py-3 text-slate-500">{{ adj.adjusted_by || '—' }}</td>
-                            <td class="px-4 py-3 text-slate-500" dir="ltr">{{ adj.posted_at || adj.created_at }}</td>
+                            <td class="px-4 py-3 text-slate-500 dark:text-slate-400">{{ adj.adjusted_by || '—' }}</td>
+                            <td class="px-4 py-3 text-slate-500 dark:text-slate-400" dir="ltr">{{ adj.posted_at || adj.created_at }}</td>
                             <td class="px-4 py-3"><StatusBadge :status="adj.status" /></td>
                             <td class="px-4 py-3">
                                 <button v-if="adj.status === 'POSTED' && can('inventory.adjust')"
-                                    class="text-orange-600 hover:text-orange-800" @click="cancelAdjustment(adj)">إلغاء</button>
+                                    class="text-orange-600 hover:text-orange-800 dark:text-orange-400" @click="cancelAdjustment(adj)">إلغاء</button>
                             </td>
                         </tr>
                     </tbody>
@@ -310,11 +457,14 @@ import BaseModal from '../../components/ui/BaseModal.vue';
 import FormField from '../../components/ui/FormField.vue';
 import StatusBadge from '../../components/ui/StatusBadge.vue';
 import InfiniteScrollFooter from '../../components/ui/InfiniteScrollFooter.vue';
+import DisplayModeToggle from '../../components/ui/DisplayModeToggle.vue';
 import { useInfiniteList } from '../../composables/useInfiniteList';
 import { inventoryApi, materialsApi } from '../../services/api';
 import { usePermissions } from '../../composables/usePermissions';
+import { useDisplayMode } from '../../composables/useDisplayMode';
 
 const { can } = usePermissions();
+const { isSimple, isDetailed } = useDisplayMode();
 
 const tabs = [
     { key: 'stock', label: 'أرصدة المواد' },

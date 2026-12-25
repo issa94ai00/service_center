@@ -6,7 +6,15 @@
                 <p class="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
                     <span>{{ todayLabel }}</span>
                     <span aria-hidden="true" class="text-slate-300 dark:text-slate-700">•</span>
-                    <span class="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                    <span
+                        v-if="offlineCopy"
+                        class="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400"
+                        title="لا يوجد اتصال: هذه آخر أرقام حُمّلت على هذا الجهاز"
+                    >
+                        <AppIcon name="cloud-off" />
+                        نسخة محفوظة · {{ offlineCopyLabel }}
+                    </span>
+                    <span v-else class="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
                         <span class="relative flex h-1.5 w-1.5" aria-hidden="true">
                             <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60"></span>
                             <span class="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
@@ -21,6 +29,9 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
+                <!-- Mode Toggle -->
+                <DisplayModeToggle />
+
                 <button
                     v-if="!pwa.installed.value"
                     type="button"
@@ -161,7 +172,7 @@
         </div>
 
         <!-- Quick actions -->
-        <nav v-if="quickActions.length" class="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0 print:hidden" aria-label="إجراءات سريعة">
+        <nav v-if="quickActions.length && displayMode === 'detailed'" class="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0 print:hidden" aria-label="إجراءات سريعة">
             <RouterLink
                 v-for="action in quickActions"
                 :key="action.label"
@@ -183,7 +194,7 @@
 
         <!-- Print-only Header Sheet -->
         <div class="hidden border-b border-slate-200 pb-3 print:block">
-            <h2 class="text-xl font-bold">لوحة التحكم التنفيذية — {{ auth.user?.name }}</h2>
+            <h2 class="text-xl font-bold">لوحة التحكم {{ displayMode === 'simple' ? 'المبسّطة' : 'التنفيذية' }} — {{ auth.user?.name }}</h2>
             <p class="mt-0.5 text-xs text-slate-600">{{ periodLabel }}</p>
             <p class="mt-0.5 text-[11px] text-slate-500">طُبع في {{ printedAt }}</p>
         </div>
@@ -208,12 +219,30 @@
 
         <DashboardSkeleton v-if="loading && !data" />
 
-        <div
-            v-else-if="data"
-            class="grid gap-4 transition-opacity lg:grid-cols-12"
-            :class="refreshing ? 'pointer-events-none opacity-50' : ''"
-            :aria-busy="refreshing"
-        >
+        <template v-else-if="data">
+            <Transition name="dashboard-mode" mode="out-in">
+                <!-- Simple Mode -->
+                <SimpleDashboard
+                    v-if="displayMode === 'simple'"
+                    key="simple"
+                    :data="data"
+                    :active-alerts="activeAlerts"
+                    :trade-margin="tradeMargin"
+                    :net-cash-flow="netCashFlow"
+                    :position-split="positionSplit"
+                    :refreshing="refreshing"
+                    :format-usd="formatUsd"
+                    :format-qty="formatQty"
+                />
+
+                <!-- Detailed Mode -->
+                <div
+                    v-else
+                    key="detailed"
+                    class="grid gap-4 transition-opacity lg:grid-cols-12"
+                    :class="refreshing ? 'pointer-events-none opacity-50' : ''"
+                    :aria-busy="refreshing"
+                >
             <!-- Needs attention -->
             <div v-if="activeAlerts.length" class="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0 lg:col-span-12">
                 <span class="flex shrink-0 items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400">
@@ -530,7 +559,9 @@
                 </ul>
                 <EmptyState v-else icon="✅" title="المخزون في وضع آمن" hint="لا توجد أي مادة بلغت حدّها الأدنى حالياً" />
             </DashCard>
-        </div>
+                </div>
+            </Transition>
+        </template>
     </div>
 </template>
 
@@ -542,16 +573,20 @@ import DashCard from '../../components/dashboard/DashCard.vue';
 import DashboardSkeleton from '../../components/dashboard/DashboardSkeleton.vue';
 import ProfitBreakdown from '../../components/dashboard/ProfitBreakdown.vue';
 import RankedList from '../../components/dashboard/RankedList.vue';
+import SimpleDashboard from '../../components/dashboard/SimpleDashboard.vue';
 import StatCard from '../../components/dashboard/StatCard.vue';
 import WorkshopPipeline from '../../components/dashboard/WorkshopPipeline.vue';
 import AppIcon from '../../components/ui/AppIcon.vue';
+import DisplayModeToggle from '../../components/ui/DisplayModeToggle.vue';
 import EmptyState from '../../components/ui/EmptyState.vue';
 import { dashboardApi } from '../../services/api';
 import { usePermissions } from '../../composables/usePermissions';
+import { useDisplayMode } from '../../composables/useDisplayMode';
 import { useAuthStore } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/features';
 import { usePwaInstall } from '../../composables/usePwaInstall';
 import { formatUsd, formatQty, isoDate } from '../../utils/format';
+import { onOfflineSynced, useOffline } from '../../composables/useOffline';
 
 const auth = useAuthStore();
 const route = useRoute();
@@ -559,6 +594,7 @@ const router = useRouter();
 const { can } = usePermissions();
 const features = useFeaturesStore();
 const pwa = usePwaInstall();
+const { displayMode, setDisplayMode } = useDisplayMode();
 
 // Categorical slots 1 and 2 — validated for CVD separation on a light surface.
 const trendSeries = [
@@ -571,11 +607,21 @@ const btnSecondary =
 const btnIcon =
     'grid h-10 w-10 place-items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 shadow-2xs transition hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-900 dark:hover:text-white disabled:opacity-40';
 
+function readModePreference() {
+    const urlMode = route.query.mode;
+    if (urlMode === 'simple' || urlMode === 'detailed') {
+        setDisplayMode(urlMode);
+    }
+}
+
 const data = ref(null);
 const loading = ref(true);
 const refreshing = ref(false);
 const error = ref('');
 const loadedAt = ref(null);
+/** The figures on screen came from this device's copy, not the server. */
+const offlineCopy = ref(false);
+const { online } = useOffline();
 const rankingTab = ref('customers');
 const recentFilter = ref('all');
 
@@ -623,6 +669,12 @@ const periodDaysCount = computed(() => {
 });
 
 const todayLabel = new Intl.DateTimeFormat('ar-SY-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+
+const offlineCopyLabel = computed(() =>
+    loadedAt.value
+        ? new Intl.DateTimeFormat('ar-SY-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' }).format(loadedAt.value)
+        : ''
+);
 
 const loadedAtLabel = computed(() =>
     loadedAt.value
@@ -1066,13 +1118,16 @@ function printSheet() {
 // ----------------------------------------------------------------- url state
 
 function currentQuery() {
-    return { from: filters.from, to: filters.to };
+    const q = { from: filters.from, to: filters.to };
+    if (route.query.mode) q.mode = route.query.mode;
+    return q;
 }
 
 function readQuery(query) {
     Object.assign(filters, defaults());
     if (query.from) filters.from = String(query.from);
     if (query.to) filters.to = String(query.to);
+    readModePreference();
 }
 
 function syncQuery() {
@@ -1101,11 +1156,14 @@ async function load() {
         if (seq !== requestSeq) return;
         data.value = response;
         applied.value = snapshot(filters);
-        loadedAt.value = new Date();
+        offlineCopy.value = Boolean(response._offline);
+        loadedAt.value = response._offline ? new Date(response._offline.savedAt) : new Date();
         syncQuery();
     } catch (e) {
         if (seq !== requestSeq) return;
-        error.value = e?.response?.data?.message || 'تعذّر تحميل لوحة التحكم';
+        error.value = e?.response
+            ? e.response.data?.message || 'تعذّر تحميل لوحة التحكم'
+            : 'لا يوجد اتصال، ولا توجد على هذا الجهاز نسخة محفوظة لهذه الفترة. جرّب فترة فتحتها سابقاً.';
     } finally {
         if (seq === requestSeq) {
             loading.value = false;
@@ -1139,9 +1197,32 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibilityChange));
+
+// Entries made offline change today's figures once they land.
+onOfflineSynced(() => refresh());
+
+// Back online while showing the saved copy: swap in the live figures.
+watch(online, (isOnline) => {
+    if (isOnline && offlineCopy.value && !loading.value && !refreshing.value) load();
+});
 </script>
 
 <style>
+.dashboard-mode-enter-active,
+.dashboard-mode-leave-active {
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.dashboard-mode-enter-from {
+    opacity: 0;
+    transform: translateY(4px);
+}
+
+.dashboard-mode-leave-to {
+    opacity: 0;
+    transform: translateY(-4px);
+}
+
 @media print {
     @page {
         margin: 10mm;

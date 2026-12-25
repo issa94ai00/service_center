@@ -125,13 +125,13 @@ const routes = [
                 path: 'sales/create',
                 name: 'sales.create',
                 component: () => import('../views/sales/SalesFormView.vue'),
-                meta: { feature: 'sales', permission: 'sales.create' },
+                meta: { feature: 'sales', permission: 'sales.create', title: 'فاتورة بيع جديدة' },
             },
             {
                 path: 'sales/:id/edit',
                 name: 'sales.edit',
                 component: () => import('../views/sales/SalesFormView.vue'),
-                meta: { feature: 'sales', permission: 'sales.create' },
+                meta: { feature: 'sales', permission: 'sales.create', title: 'تعديل فاتورة بيع' },
             },
             {
                 path: 'sales-returns',

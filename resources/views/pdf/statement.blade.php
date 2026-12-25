@@ -141,8 +141,21 @@
                     <td class="label">الرصيد الختامي</td>
                     <td class="value">{{ $money($statement['closing_balance']).' '.$company['currency'] }}</td>
                 </tr>
+                @foreach($equivalents as $equivalent)
+                    <tr>
+                        <td class="label">الرصيد بـ{{ $equivalent['name'] }}</td>
+                        <td class="value">{{ $equivalent['amount'] }} {{ $equivalent['symbol'] }}</td>
+                    </tr>
+                @endforeach
             </table>
             <div class="muted" style="font-size:8.5pt;margin-top:2mm;text-align:left;font-weight:bold;">{{ $balanceHint }}</div>
+            @if($equivalents->isNotEmpty())
+                <div class="muted" style="font-size:8pt;margin-top:1mm;text-align:left;">
+                    @foreach($equivalents as $equivalent)
+                        سعر الصرف: 1 {{ $company['currency'] }} = {{ $equivalent['rate'] }} {{ $equivalent['symbol'] }}@if(!$loop->last) — @endif
+                    @endforeach
+                </div>
+            @endif
         </td>
     </tr>
 </table>

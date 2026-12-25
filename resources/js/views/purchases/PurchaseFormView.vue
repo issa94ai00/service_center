@@ -41,6 +41,16 @@
                     />
                 </Field>
             </div>
+            <DocumentCurrencyPicker
+                :doc="doc"
+                :rate="form.exchange_rate"
+                :code="form.currency_code"
+                class="mt-3"
+                id="purchase-currency"
+            />
+            <p v-if="errors.exchange_rate || errors.currency_code" class="mt-1 text-xs text-red-600">
+                {{ errors.exchange_rate || errors.currency_code }}
+            </p>
         </div>
 
         <!-- مورد آخر أرخص لبعض البنود: يُقال قبل الطلب لا بعد وصول البضاعة. -->
@@ -131,8 +141,8 @@
                         <tr>
                             <th class="px-3 py-2">المادة</th>
                             <th class="w-24 px-3 py-2">الكمية</th>
-                            <th class="w-28 px-3 py-2">سعر التكلفة ({{ BASE_SYMBOL }})</th>
-                            <th class="w-24 px-3 py-2">الخصم ({{ BASE_SYMBOL }})</th>
+                            <th class="w-28 px-3 py-2">سعر التكلفة ({{ doc.symbol.value }})</th>
+                            <th class="w-24 px-3 py-2">الخصم ({{ doc.symbol.value }})</th>
                             <th class="w-32 px-3 py-2 text-left">الإجمالي</th>
                             <th class="w-10 px-3 py-2"></th>
                         </tr>
@@ -158,8 +168,8 @@
                                 <PriceSuggestionHint
                                     :suggestion="suggestions[line.material_id]"
                                     :supplier-id="form.supplier_id"
-                                    :current-price="line.unit_price"
-                                    @apply="(price) => (line.unit_price = String(price))"
+                                    :current-price="doc.toUsd(line.unit_price)"
+                                    @apply="(price) => (line.unit_price = doc.fromUsd(price))"
                                 />
                             </td>
                             <td class="px-3 py-2 align-top">
@@ -176,7 +186,7 @@
                                 <input
                                     v-model="line.unit_price"
                                     type="number"
-                                    step="0.01"
+                                    :step="doc.step.value"
                                     min="0"
                                     required
                                     class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm tabular-nums focus:border-blue-500 focus:outline-none"
@@ -186,13 +196,13 @@
                                 <input
                                     v-model="line.discount_amount"
                                     type="number"
-                                    step="0.01"
+                                    :step="doc.step.value"
                                     min="0"
                                     class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm tabular-nums focus:border-blue-500 focus:outline-none"
                                 />
                             </td>
                             <td class="px-3 py-2 text-left align-top font-semibold tabular-nums">
-                                {{ formatUsd(lineTotal(line)) }}
+                                {{ doc.money(lineTotal(line)) }}
                             </td>
                             <td class="px-3 py-2 text-left align-top">
                                 <button
@@ -243,8 +253,8 @@
                         <PriceSuggestionHint
                             :suggestion="suggestions[line.material_id]"
                             :supplier-id="form.supplier_id"
-                            :current-price="line.unit_price"
-                            @apply="(price) => (line.unit_price = String(price))"
+                            :current-price="doc.toUsd(line.unit_price)"
+                            @apply="(price) => (line.unit_price = doc.fromUsd(price))"
                         />
 
                         <div class="grid grid-cols-3 gap-2">
@@ -253,17 +263,17 @@
                                 <input v-model="line.quantity" type="number" step="0.001" min="0.001" class="mt-0.5 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm tabular-nums" />
                             </label>
                             <label class="text-xs text-slate-500">
-                                التكلفة ({{ BASE_SYMBOL }})
-                                <input v-model="line.unit_price" type="number" step="0.01" min="0" class="mt-0.5 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm tabular-nums" />
+                                التكلفة ({{ doc.symbol.value }})
+                                <input v-model="line.unit_price" type="number" :step="doc.step.value" min="0" class="mt-0.5 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm tabular-nums" />
                             </label>
                             <label class="text-xs text-slate-500">
-                                الخصم ({{ BASE_SYMBOL }})
-                                <input v-model="line.discount_amount" type="number" step="0.01" min="0" class="mt-0.5 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm tabular-nums" />
+                                الخصم ({{ doc.symbol.value }})
+                                <input v-model="line.discount_amount" type="number" :step="doc.step.value" min="0" class="mt-0.5 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm tabular-nums" />
                             </label>
                         </div>
 
                         <p class="text-left text-sm font-semibold tabular-nums text-slate-900">
-                            {{ formatUsd(lineTotal(line)) }}
+                            {{ doc.money(lineTotal(line)) }}
                         </p>
                     </li>
                 </ul>
@@ -284,7 +294,7 @@
                     <input
                         v-model="form.discount_value"
                         type="number"
-                        step="0.01"
+                        :step="form.discount_type === 'FIXED' ? doc.step.value : '0.01'"
                         min="0"
                         :disabled="form.discount_type === 'NONE'"
                         class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums disabled:bg-slate-50 disabled:text-slate-400"
@@ -306,13 +316,16 @@
             <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
                 <div class="text-sm">
                     <div class="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-slate-500">
-                        <span>المجموع <b class="tabular-nums text-slate-800">{{ formatUsd(totals.subtotal) }}</b></span>
+                        <span>المجموع <b class="tabular-nums text-slate-800">{{ doc.money(totals.subtotal) }}</b></span>
                         <span v-if="totals.discount_amount > 0">
-                            الخصم <b class="tabular-nums text-red-600">−{{ formatUsd(totals.discount_amount) }}</b>
+                            الخصم <b class="tabular-nums text-red-600">−{{ doc.money(totals.discount_amount) }}</b>
                         </span>
                     </div>
                     <div class="mt-0.5 text-lg font-bold tabular-nums text-slate-900">
-                        الإجمالي {{ formatUsd(totals.total) }}
+                        الإجمالي {{ doc.money(totals.total) }}
+                    </div>
+                    <div v-if="doc.foreign.value" class="text-xs text-slate-500">
+                        يُقيَّد بالدفاتر {{ formatUsd(doc.toUsd(totals.total)) }}
                     </div>
                 </div>
                 <div class="flex gap-2">
@@ -371,7 +384,8 @@ import { purchasesApi } from '../../services/api';
 import { usePermissions } from '../../composables/usePermissions';
 import { useToast } from '../../composables/useToast';
 import { apiFieldErrors, apiMessage, formatUsd, isoDate } from '../../utils/format';
-import { BASE_SYMBOL } from '../../constants/currency';
+import { linePrices, useDocumentCurrency } from '../../composables/useDocumentCurrency';
+import DocumentCurrencyPicker from '../../components/forms/DocumentCurrencyPicker.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -413,9 +427,14 @@ const form = reactive({
     due_date: '',
     discount_type: 'NONE',
     discount_value: '0',
+    // الأسعار تُكتب بعملة الفاتورة، والخادم يقيّد ما يعادلها بالدولار.
+    currency_code: 'USD',
+    exchange_rate: '1',
     notes: '',
     items: [],
 });
+
+const doc = useDocumentCurrency(form);
 
 function fieldClass(field) {
     return errors.value[field]
@@ -485,7 +504,7 @@ function setMaterial(line, material) {
 
     line.unit_id = material.unit_id ?? null;
     line.description = material.name;
-    line.unit_price = String(material.cost_price ?? '0.00');
+    line.unit_price = doc.fromUsd(material.cost_price ?? 0);
 }
 
 /**
@@ -507,7 +526,7 @@ function addFromPick(row) {
 }
 
 function addMaterial(material, { isNew = false } = {}) {
-    const cost = Number(material.cost_price ?? 0);
+    const cost = Number(doc.fromUsd(material.cost_price ?? 0));
 
     const existing = form.items.find(
         (line) => Number(line.material_id) === Number(material.id)
@@ -549,7 +568,7 @@ function lineTotal(line) {
  */
 function costWarning(line) {
     const known = Number(line.material?.cost_price) || 0;
-    const entered = Number(line.unit_price) || 0;
+    const entered = doc.toUsd(line.unit_price);
     if (known <= 0 || entered <= 0) return '';
 
     if (entered >= known * 1.5) return `أعلى بكثير من التكلفة المسجّلة (${formatUsd(known)})`;
@@ -615,7 +634,7 @@ const cheaperSuppliers = computed(() => {
         const entry = bySupplier.get(best.supplier_id)
             ?? { supplier_id: best.supplier_id, supplier_name: best.supplier_name, lines: 0, saving: 0 };
         entry.lines += 1;
-        const diff = Number(line.unit_price || 0) - Number(best.unit_cost);
+        const diff = doc.toUsd(line.unit_price) - Number(best.unit_cost);
         if (diff > 0) entry.saving += diff * Number(line.quantity || 0);
         bySupplier.set(best.supplier_id, entry);
     }
@@ -650,7 +669,7 @@ function openQuickAddForLine(line, term) {
     openQuickAdd(line, {
         name: term,
         // تكلفة كُتبت على السطر قبل اختيار المادة تُحمل معها بدل إعادة كتابتها.
-        cost_price: Number(line.unit_price) > 0 ? line.unit_price : undefined,
+        cost_price: Number(line.unit_price) > 0 ? String(doc.toUsd(line.unit_price)) : undefined,
     });
 }
 
@@ -721,6 +740,7 @@ function payload() {
         due_date: form.due_date || null,
         discount_type: form.discount_type,
         discount_value: form.discount_type === 'NONE' ? '0' : form.discount_value,
+        ...doc.payloadFields(),
         notes: form.notes || null,
         items: form.items.map((line) => ({
             material_id: Number(line.material_id),
@@ -788,6 +808,11 @@ async function submit() {
     } catch (e) {
         error.value = apiMessage(e, 'تعذّر الحفظ');
         errors.value = apiFieldErrors(e);
+        // The rate moved while the form was open: re-read it so the picker
+        // offers today's figure.
+        const field = e?.response?.data?.field;
+        if (field) errors.value = { ...errors.value, [field]: error.value };
+        if (field === 'exchange_rate' || field === 'currency_code') doc.refreshRates();
     } finally {
         saving.value = false;
     }
@@ -830,6 +855,8 @@ onMounted(async () => {
             form.due_date = invoice.due_date || '';
             form.discount_type = invoice.discount_type;
             form.discount_value = discountValue(invoice);
+            form.currency_code = invoice.currency_code || 'USD';
+            form.exchange_rate = invoice.exchange_rate || '1';
             form.notes = invoice.notes || '';
             // The invoice ships its materials with it, so no catalogue-wide
             // preload is needed to render the lines it already holds.
@@ -837,8 +864,7 @@ onMounted(async () => {
                 material: line.material ?? null,
                 material_id: line.material_id ?? '',
                 quantity: line.quantity,
-                unit_price: line.unit_price,
-                discount_amount: line.discount_amount,
+                ...linePrices(invoice, line),
                 description: line.description,
                 unit_id: line.unit_id,
             }));

@@ -8,11 +8,12 @@
                     ما يخرج من الصندوق ولا يقابله مورد ولا فاتورة — إيجار، كهرباء، مواصلات، نثريات
                 </p>
             </div>
-            <div class="flex flex-wrap gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+                <DisplayModeToggle />
                 <button
                     v-if="canManageCategories"
                     type="button"
-                    class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                    class="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition hover:bg-slate-50 dark:hover:bg-slate-700"
                     @click="categoriesOpen = true"
                 >
                     أبواب الصرف
@@ -20,7 +21,7 @@
                 <button
                     type="button"
                     :disabled="!rows.length"
-                    class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
+                    class="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40"
                     title="تصدير الصفحة المعروضة إلى ملف CSV"
                     @click="exportCsv"
                 >
@@ -29,10 +30,11 @@
                 <button
                     v-if="can('expenses.create')"
                     type="button"
-                    class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700"
+                    class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 active:scale-[0.98]"
                     @click="toggleQuickAdd"
                 >
-                    {{ quickAddOpen ? 'إخفاء نموذج التسجيل' : '＋ مصروف جديد' }}
+                    <span class="text-base leading-none">＋</span>
+                    <span>{{ quickAddOpen ? 'إخفاء النموذج' : 'مصروف جديد' }}</span>
                 </button>
             </div>
         </div>
@@ -170,6 +172,89 @@
                 @action="clearFilters"
             />
 
+            <!-- Simple Mode: Modern Cards -->
+            <div v-else-if="isSimple" class="p-4">
+                <div class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                    <div
+                        v-for="row in rows"
+                        :key="row.id"
+                        class="group relative flex flex-col justify-between rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/40 p-4 transition hover:border-rose-400 dark:hover:border-rose-600 hover:bg-white dark:hover:bg-slate-850 hover:shadow-xs"
+                        :class="row.status === 'CANCELLED' ? 'opacity-60' : ''"
+                    >
+                        <div>
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                    <span class="font-mono text-xs font-bold text-slate-900 dark:text-white" dir="ltr">
+                                        {{ row.expense_no }}
+                                    </span>
+                                    <StatusBadge v-if="row.status === 'CANCELLED'" status="CANCELLED" />
+                                </div>
+                                <span
+                                    class="rounded-md bg-rose-50 dark:bg-rose-950/80 px-2 py-0.5 text-[11px] font-bold text-rose-700 dark:text-rose-300"
+                                >
+                                    {{ row.category_name || 'عام' }}
+                                </span>
+                            </div>
+
+                            <div class="mt-3 flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <p class="truncate text-xs font-bold text-slate-800 dark:text-slate-200">
+                                        {{ row.payee || 'مصروف عام' }}
+                                    </p>
+                                    <p v-if="row.notes" class="mt-0.5 line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400">
+                                        {{ row.notes }}
+                                    </p>
+                                </div>
+                                <span class="shrink-0 font-mono text-[11px] text-slate-400 dark:text-slate-500" dir="ltr">
+                                    {{ row.expense_date }}
+                                </span>
+                            </div>
+
+                            <div class="mt-3.5 flex items-baseline justify-between border-t border-slate-100 dark:border-slate-800/80 pt-3">
+                                <span class="text-[11px] text-slate-500 dark:text-slate-400">
+                                    {{ paymentMethodLabel(row.payment_method) }}
+                                </span>
+                                <div class="text-left">
+                                    <span class="text-base font-black tabular-nums text-rose-600 dark:text-rose-400">
+                                        −{{ formatMoney(row.amount) }} {{ CURRENCY }}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Actions -->
+                        <div class="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800/80 pt-2.5 text-xs font-semibold">
+                            <button
+                                type="button"
+                                class="text-blue-600 dark:text-blue-400 hover:underline"
+                                @click="detail = row"
+                            >
+                                تفاصيل
+                            </button>
+                            <div class="flex items-center gap-2">
+                                <button
+                                    v-if="row.status !== 'CANCELLED' && can('expenses.update')"
+                                    type="button"
+                                    class="text-slate-600 dark:text-slate-300 hover:underline"
+                                    @click="edit(row)"
+                                >
+                                    تعديل
+                                </button>
+                                <button
+                                    v-if="row.status !== 'CANCELLED' && can('expenses.cancel')"
+                                    type="button"
+                                    class="text-red-500 hover:underline"
+                                    @click="startCancel(row)"
+                                >
+                                    إلغاء
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Detailed Mode: Full Table -->
             <div v-else class="overflow-x-auto" :class="loading ? 'opacity-50' : ''" :aria-busy="loading">
                 <table class="w-full text-right text-sm">
                     <thead class="bg-slate-50 text-xs font-semibold text-slate-500">
@@ -351,16 +436,21 @@ import InfiniteScrollFooter from '../../components/ui/InfiniteScrollFooter.vue';
 import { useInfiniteList } from '../../composables/useInfiniteList';
 import StatusBadge from '../../components/ui/StatusBadge.vue';
 import TableSkeleton from '../../components/ui/TableSkeleton.vue';
+import DisplayModeToggle from '../../components/ui/DisplayModeToggle.vue';
 import ExpenseForm from '../../components/expenses/ExpenseForm.vue';
 import ExpenseCategoriesModal from '../../components/expenses/ExpenseCategoriesModal.vue';
 import { expenseCategoriesApi, expensesApi } from '../../services/api';
 import ForeignAmount from '../../components/ui/ForeignAmount.vue';
 import { BASE_SYMBOL } from '../../constants/currency';
 import { usePermissions } from '../../composables/usePermissions';
+import { useDisplayMode } from '../../composables/useDisplayMode';
 import { useToast } from '../../composables/useToast';
+
+const { isSimple, isDetailed } = useDisplayMode();
 import { PAYMENT_METHODS, paymentMethodLabel } from '../../constants/paymentMethods';
 import { csvNumber, downloadCsv } from '../../utils/csv';
 import { apiMessage, formatDateTime, formatMoney, isoDate } from '../../utils/format';
+import { onOfflineSynced } from '../../composables/useOffline';
 
 const route = useRoute();
 const router = useRouter();
@@ -532,8 +622,9 @@ async function loadCategories() {
  * بعد كل حفظ تُعاد القائمة والمجاميع: الرقم الذي في الأعلى يجب أن يكون قد
  * تحرّك، وإلّا شكّ المستخدم في أن سنده سُجّل.
  */
-function onSaved({ message, again }) {
-    toast.success(message || 'تم حفظ المصروف');
+function onSaved({ message, again, queued }) {
+    if (queued) toast.info(message, { timeout: 6000 });
+    else toast.success(message || 'تم حفظ المصروف');
     if (!again) editing.value = null;
     load({ keep: true });
     // باب استُعمل للتوّ يصعد في ترتيب الأزرار، فترتيبها يتبع عادة المحل.
@@ -583,6 +674,10 @@ function exportCsv() {
 
     downloadCsv(`expenses-${from.value || 'all'}-${to.value || 'all'}`, columns, rows.value);
 }
+
+onOfflineSynced(({ kinds }) => {
+    if (kinds.includes('expense')) load({ keep: true });
+});
 
 onMounted(() => {
     loadCategories();

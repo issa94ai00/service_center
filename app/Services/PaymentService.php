@@ -16,6 +16,7 @@ use App\Models\SalesInvoice;
 use App\Models\SupplierTransaction;
 use App\Models\TechnicianTransaction;
 use App\Support\Money;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
 class PaymentService
@@ -198,7 +199,11 @@ class PaymentService
      * السند يُخصَّص على الفاتورة لا يُترك على الحساب: المال له وجهة معروفة
      * هنا، وتركه عائماً يجعل الفاتورة تبدو غير مسدَّدة وحساب العميل دائناً.
      *
-     * @param  array{payment_method?: string, notes?: ?string}  $data
+     * `$amount` is USD. Money handed over in another currency carries its
+     * currency_code / currency_amount / exchange_rate in `$data`, from
+     * CurrencyService::tendered(), and the receipt records them.
+     *
+     * @param  array{payment_method?: string, notes?: ?string, currency_code?: string, currency_amount?: string, exchange_rate?: string}  $data
      */
     public function collectOnSalesInvoice(SalesInvoice $invoice, string $amount, array $data, int $userId): Payment
     {
@@ -229,6 +234,7 @@ class PaymentService
                 'payment_type' => PaymentType::CUSTOMER->value,
                 'customer_id' => $invoice->customer_id,
                 'amount' => $collect->toDecimal(),
+                ...Arr::only($data, ['currency_code', 'currency_amount', 'exchange_rate']),
                 'payment_method' => $data['payment_method'] ?? 'CASH',
                 // بتاريخ الفاتورة لا بتاريخ اليوم: فاتورة بتاريخ أمس يجب ألّا
                 // يسبقها قبضها في كشف الحساب.

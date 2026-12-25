@@ -3,6 +3,11 @@
      line total — because six columns do not fit in 72 mm. --}}
 @extends('pdf.thermal.layout')
 
+@php
+    // A document priced in another currency prints its lines and totals in it.
+    $docCurrency = $totals['doc']['symbol'] ?? $company['currency'];
+@endphp
+
 @section('title', $labels['title'])
 @section('document_no', $invoice->invoice_no ?? '—')
 
@@ -40,10 +45,10 @@
             <tr><td class="desc" colspan="2">{{ $index + 1 }}. {{ $line['description'] }}</td></tr>
             <tr>
                 <td class="muted">
-                    <span class="ltr">{{ $line['quantity'] }} × {{ $line['unit_price'] }} {{ $company['currency'] }}</span>
+                    <span class="ltr">{{ $line['quantity'] }} × {{ $line['unit_price'] }} {{ $docCurrency }}</span>
                     @if($line['unit']) {{ $line['unit'] }}@endif
                 </td>
-                <td class="num">{{ $line['line_total'] }} {{ $company['currency'] }}</td>
+                <td class="num">{{ $line['line_total'] }} {{ $docCurrency }}</td>
             </tr>
         @empty
             <tr><td colspan="2" class="center muted">لا توجد بنود</td></tr>
@@ -55,10 +60,13 @@
 
 <table class="kv">
     @if($totals['has_discount'])
-        <tr><td class="k">المجموع</td><td class="v">{{ $totals['subtotal'] }} {{ $company['currency'] }}</td></tr>
-        <tr><td class="k">الخصم</td><td class="v">{{ $totals['discount'] }} {{ $company['currency'] }}</td></tr>
+        <tr><td class="k">المجموع</td><td class="v">{{ $totals['subtotal'] }} {{ $docCurrency }}</td></tr>
+        <tr><td class="k">الخصم</td><td class="v">{{ $totals['discount'] }} {{ $docCurrency }}</td></tr>
     @endif
-    <tr class="grand"><td class="k">الإجمالي</td><td class="v">{{ $totals['total'] }} {{ $company['currency'] }}</td></tr>
+    <tr class="grand"><td class="k">الإجمالي</td><td class="v">{{ $totals['total'] }} {{ $docCurrency }}</td></tr>
+    @if($totals['doc'])
+        <tr><td class="k small">يعادل · 1 {{ $company['currency'] }} = {{ $totals['doc']['rate'] }}</td><td class="v small">{{ $totals['doc']['total_usd'] }} {{ $company['currency'] }}</td></tr>
+    @endif
     <tr><td class="k">المدفوع</td><td class="v">{{ $totals['paid'] }} {{ $company['currency'] }}</td></tr>
     <tr><td class="k">المتبقي</td><td class="v"><strong>{{ $totals['remaining'] }} {{ $company['currency'] }}</strong></td></tr>
     @foreach($totals['equivalents'] as $equivalent)

@@ -6,7 +6,7 @@
             <div class="pointer-events-none absolute -end-24 -top-24 h-72 w-72 rounded-full bg-blue-400/20 blur-3xl" aria-hidden="true" />
 
             <div class="relative flex items-center gap-3">
-                <div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 text-2xl text-white ring-1 ring-white/20">📱</div>
+                <img :src="'/logo-dark.png'" alt="DamaTech" class="h-14 w-14 object-contain" />
                 <div>
                     <p class="text-base font-bold text-white">نظام الهواتف والإكسسوارات</p>
                     <p class="text-xs text-cyan-200/80">داماتك لتقنية المعلومات</p>
@@ -39,9 +39,7 @@
 
         <!-- Form panel -->
         <div class="flex flex-col justify-center p-8 sm:p-12">
-            <div class="mx-auto mb-8 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-cyan-500 text-3xl shadow-lg shadow-blue-500/30 lg:hidden">
-                📱
-            </div>
+            <img :src="'/logo-dark.png'" alt="DamaTech" class="mx-auto mb-8 h-20 w-20 object-contain lg:hidden" />
 
             <div>
                 <h2 class="text-2xl font-bold text-slate-900">تسجيل الدخول</h2>

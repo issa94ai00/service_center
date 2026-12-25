@@ -12,6 +12,7 @@
                 <div class="mt-1 text-2xl font-bold tabular-nums" :class="isReceivables ? 'text-emerald-900' : 'text-amber-900'">
                     {{ formatUsd(data.totals.balance) }}
                 </div>
+                <CurrencyEquivalents :amount="data.totals.balance" class="mt-1 text-slate-500" />
                 <div v-if="asOf" class="mt-0.5 text-[11px] opacity-70" dir="ltr">{{ asOf }}</div>
             </div>
             <div class="rounded-xl border border-slate-200 p-4">
@@ -68,6 +69,7 @@
 import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
 import { formatUsd } from '../../utils/format';
+import CurrencyEquivalents from '../ui/CurrencyEquivalents.vue';
 
 const props = defineProps({
     data: { type: Object, required: true },

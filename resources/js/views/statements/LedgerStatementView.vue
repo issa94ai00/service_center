@@ -139,6 +139,7 @@
                     <div class="mt-1 font-bold text-slate-900">
                         حالة الرصيد: {{ balanceHint(statement.closing_balance) }} —
                         <span dir="ltr">{{ formatMoney(statement.closing_balance) }}</span>
+                        <CurrencyEquivalents :amount="statement.closing_balance" dir="ltr" />
                     </div>
                 </div>
             </div>
@@ -328,6 +329,7 @@
                         <div class="mt-1 text-xs font-bold opacity-90">
                             {{ balanceHint(statement.closing_balance) }}
                         </div>
+                        <CurrencyEquivalents :amount="statement.closing_balance" class="mt-1" dir="ltr" />
                     </div>
                 </div>
 
@@ -531,6 +533,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import { documentsApi, statementsApi } from '../../services/api';
 import PrintButton from '../../components/ui/PrintButton.vue';
+import CurrencyEquivalents from '../../components/ui/CurrencyEquivalents.vue';
 import InfiniteScrollFooter from '../../components/ui/InfiniteScrollFooter.vue';
 import { useInfiniteList } from '../../composables/useInfiniteList';
 import { BASE_SYMBOL } from '../../constants/currency';

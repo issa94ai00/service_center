@@ -13,7 +13,7 @@ class PurchaseInvoiceItem extends Model
 
     protected $fillable = [
         'purchase_invoice_id', 'material_id', 'description', 'unit_id',
-        'quantity', 'unit_price', 'discount_amount', 'line_total', 'sort',
+        'quantity', 'unit_price', 'discount_amount', 'line_total', 'currency_unit_price', 'currency_discount_amount', 'currency_line_total', 'sort',
     ];
 
     protected function casts(): array
@@ -23,6 +23,9 @@ class PurchaseInvoiceItem extends Model
             'unit_price' => 'decimal:2',
             'discount_amount' => 'decimal:2',
             'line_total' => 'decimal:2',
+            'currency_unit_price' => 'decimal:2',
+            'currency_discount_amount' => 'decimal:2',
+            'currency_line_total' => 'decimal:2',
         ];
     }
 

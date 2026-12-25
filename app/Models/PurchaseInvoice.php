@@ -12,7 +12,7 @@ class PurchaseInvoice extends Model
 {
     protected $fillable = [
         'invoice_no', 'supplier_id', 'purchase_date', 'due_date', 'status',
-        'discount_type', 'discount_value', 'discount_amount', 'subtotal', 'total',
+        'discount_type', 'discount_value', 'currency_code', 'exchange_rate', 'currency_subtotal', 'currency_discount_amount', 'currency_total', 'discount_amount', 'subtotal', 'total',
         'paid_amount', 'returned_amount', 'remaining', 'notes', 'created_by', 'posted_by', 'posted_at',
         'cancelled_by', 'cancelled_at', 'cancellation_reason',
     ];
@@ -25,6 +25,10 @@ class PurchaseInvoice extends Model
             'purchase_date' => 'date',
             'due_date' => 'date',
             'discount_value' => 'decimal:2',
+            'exchange_rate' => 'decimal:6',
+            'currency_subtotal' => 'decimal:2',
+            'currency_discount_amount' => 'decimal:2',
+            'currency_total' => 'decimal:2',
             'discount_amount' => 'decimal:2',
             'subtotal' => 'decimal:2',
             'total' => 'decimal:2',

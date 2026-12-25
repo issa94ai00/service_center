@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\DocumentStatus;
 use App\Enums\PaymentType;
+use App\Models\Currency;
 use App\Models\Customer;
 use App\Models\Expense;
 use App\Models\Material;
@@ -101,6 +102,142 @@ class ReportService
             $from,
             $to,
         );
+    }
+
+    /**
+     * النقد في الصندوق بكل عملة: ما دخل وما خرج كما سُلِّم فعلاً.
+     *
+     * الدفاتر بالدولار، لكن الدرج يُعدّ بالعملة التي فيه: ليرات قُبضت تبقى
+     * ليرات حتى تُصرف. لذلك يجمع التقرير currency_amount لا ما يعادله، ويُحوِّل
+     * الرصيد الختامي إلى الدولار بسعر اليوم للإجمالي وحده.
+     *
+     * الداخل: سندات قبض العملاء، ونقد ردّه مورد على مرتجع شراء.
+     * الخارج: سندات صرف الموردين والخبراء، والمصاريف، ونقد رُدّ لعميل على مرتجع.
+     * مرتجعات الشراء والبيع بالدولار دائماً، فهي لا تحمل عملة.
+     *
+     * @return array{currencies: array<int, array<string, mixed>>, total_usd: string}
+     */
+    public function cashByCurrency(string $from, string $to): array
+    {
+        $flows = collect()
+            ->concat($this->cashFlows(
+                DB::table('payments')->where('status', DocumentStatus::POSTED->value),
+                'payment_date',
+                "CASE WHEN payment_type = '".PaymentType::CUSTOMER->value."' THEN 1 ELSE -1 END",
+                $from,
+            ))
+            ->concat($this->cashFlows(
+                DB::table('expenses')->where('status', Expense::POSTED),
+                'expense_date',
+                '-1',
+                $from,
+            ))
+            ->concat($this->refundFlows('sales_returns', -1, $from))
+            ->concat($this->refundFlows('purchase_returns', 1, $from))
+            ->filter(fn ($row) => $row->day <= $to);
+
+        $known = Currency::query()->get()->keyBy('code');
+        $zero = fn () => ['opening' => '0.00', 'received' => '0.00', 'paid' => '0.00'];
+
+        $grouped = [];
+        foreach ($flows as $row) {
+            $code = $row->code ?: Currency::BASE;
+            $method = $row->method ?: 'CASH';
+            $amount = Money::fromDecimal($row->amount)->toDecimal();
+
+            $bucket = $row->day < $from ? 'opening' : ($row->sign > 0 ? 'received' : 'paid');
+            $signed = $bucket === 'opening' && $row->sign < 0 ? '-'.ltrim($amount, '-') : $amount;
+
+            $grouped[$code][$method] ??= $zero();
+            $grouped[$code][$method][$bucket] = bcadd($grouped[$code][$method][$bucket], $signed, 2);
+        }
+
+        $total = '0';
+        $currencies = [];
+
+        foreach ($grouped as $code => $methods) {
+            $currency = $known->get($code);
+            $rate = (string) ($currency?->exchange_rate ?? 1);
+
+            $rows = collect($methods)
+                ->map(fn (array $m, string $method) => [
+                    'method' => $method,
+                    ...$m,
+                    'closing' => bcsub(bcadd($m['opening'], $m['received'], 2), $m['paid'], 2),
+                ])
+                ->sortBy(fn ($m) => array_search($m['method'], ['CASH', 'BANK', 'OTHER'], true))
+                ->values();
+
+            $sum = fn (string $key) => $rows->reduce(fn ($carry, $m) => bcadd($carry, $m[$key], 2), '0.00');
+            $closing = $sum('closing');
+            $closingUsd = Money::fromDecimal(bcdiv($closing, $rate, 4))->toDecimal();
+            $total = bcadd($total, $closingUsd, 2);
+
+            $currencies[] = [
+                'code' => $code,
+                'name' => $currency?->name ?? $code,
+                'symbol' => $currency?->symbol ?? $code,
+                'decimals' => $currency?->decimals ?? 2,
+                'exchange_rate' => $rate,
+                'is_base' => $code === Currency::BASE,
+                'opening' => $sum('opening'),
+                'received' => $sum('received'),
+                'paid' => $sum('paid'),
+                'closing' => $closing,
+                'closing_usd' => $closingUsd,
+                'by_method' => $rows->all(),
+            ];
+        }
+
+        usort($currencies, fn ($a, $b) => [! $a['is_base'], $known->get($a['code'])?->sort_order ?? 999, $a['code']]
+            <=> [! $b['is_base'], $known->get($b['code'])?->sort_order ?? 999, $b['code']]);
+
+        return ['currencies' => $currencies, 'total_usd' => Money::fromDecimal($total)->toDecimal()];
+    }
+
+    /**
+     * Money that changed hands on a payment or an expense, summed in its own
+     * currency per method and per side of `$from`. Rows before the period
+     * fold into one "opening" line per currency and method.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     * @return Collection<int, object{code: ?string, method: ?string, day: string, sign: int, amount: string}>
+     */
+    protected function cashFlows($query, string $dateColumn, string $signSql, string $from): Collection
+    {
+        $day = "CASE WHEN {$dateColumn} < ? THEN '0000-00-00' ELSE {$dateColumn} END";
+
+        return $query
+            ->selectRaw('currency_code AS code, payment_method AS method')
+            ->selectRaw("{$day} AS day", [$from])
+            ->selectRaw("{$signSql} AS sign")
+            ->selectRaw('SUM(COALESCE(currency_amount, amount)) AS amount')
+            ->groupByRaw('code, method, day, sign')
+            ->get()
+            ->map(fn ($row) => tap($row, fn () => $row->sign = (int) $row->sign));
+    }
+
+    /**
+     * Cash handed back on a posted return — always USD.
+     *
+     * @return Collection<int, object{code: string, method: ?string, day: string, sign: int, amount: string}>
+     */
+    protected function refundFlows(string $table, int $sign, string $from): Collection
+    {
+        $day = "CASE WHEN return_date < ? THEN '0000-00-00' ELSE return_date END";
+
+        return DB::table($table)
+            ->where('status', DocumentStatus::POSTED->value)
+            ->where('refunded_amount', '>', 0)
+            ->selectRaw('refund_method AS method')
+            ->selectRaw("{$day} AS day", [$from])
+            ->selectRaw('SUM(refunded_amount) AS amount')
+            ->groupByRaw('method, day')
+            ->get()
+            ->map(fn ($row) => tap($row, function () use ($row, $sign) {
+                $row->code = Currency::BASE;
+                $row->sign = $sign;
+            }));
     }
 
     /**

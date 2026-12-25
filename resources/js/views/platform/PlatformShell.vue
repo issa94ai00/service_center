@@ -4,7 +4,7 @@
             <div class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
                 <div class="flex min-w-0 items-center gap-6">
                     <router-link :to="{ name: 'tenants' }" class="flex shrink-0 items-center gap-2.5">
-                        <img :src="'/icons/icon-192.png'" alt="" class="h-9 w-9 rounded-xl shadow-sm" />
+                        <img :src="'/logo-dark.png'" alt="DamaTech" class="h-10 w-10 object-contain" />
                         <span class="hidden leading-tight sm:block">
                             <span class="block text-sm font-extrabold text-slate-900 dark:text-white">إدارة المنصة</span>
                             <span class="block font-mono text-[11px] text-slate-400" dir="ltr">{{ host }}</span>

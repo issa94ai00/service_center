@@ -6,13 +6,15 @@
                 <h1 class="text-xl font-bold text-slate-900">أجهزة الصيانة</h1>
                 <p class="text-sm text-slate-500">استلام أجهزة الهواتف ومتابعة أعمال الصيانة حتى التسليم</p>
             </div>
-            <div class="flex items-center gap-2.5">
+            <div class="flex flex-wrap items-center gap-2.5">
+                <DisplayModeToggle />
+
                 <!-- View Mode Switcher -->
-                <div class="flex rounded-xl bg-slate-200/80 p-0.5 text-xs font-semibold">
+                <div v-if="isDetailed" class="flex rounded-xl bg-slate-200/80 dark:bg-slate-800 p-0.5 text-xs font-semibold">
                     <button
                         type="button"
                         class="px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5"
-                        :class="viewMode === 'table' ? 'bg-white text-blue-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'"
+                        :class="viewMode === 'table' ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 shadow-sm font-bold' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
                         @click="viewMode = 'table'"
                     >
                         <span>📋</span>
@@ -21,7 +23,7 @@
                     <button
                         type="button"
                         class="px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5"
-                        :class="viewMode === 'kanban' ? 'bg-white text-blue-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'"
+                        :class="viewMode === 'kanban' ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 shadow-sm font-bold' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
                         @click="viewMode = 'kanban'"
                     >
                         <span>🗂️</span>
@@ -32,7 +34,7 @@
                 <button
                     v-if="can('repairs.create')"
                     type="button"
-                    class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
+                    class="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 active:scale-[0.98]"
                     @click="openCreate"
                 >
                     <span class="text-base leading-none">＋</span> استلام جهاز
@@ -130,8 +132,94 @@
                 </div>
             </div>
 
-            <!-- Desktop table -->
-            <div class="hidden overflow-x-auto lg:block">
+            <!-- Simple Mode: Modern Cards Grid on all screens -->
+            <div v-if="isSimple" class="p-4">
+                <div v-if="showSkeleton" class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                    <div v-for="n in 6" :key="n" class="h-44 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800"></div>
+                </div>
+
+                <div v-else-if="!items.length" class="p-8">
+                    <EmptyState :filtered="hasFilters" :can-create="can('repairs.create')" @create="openCreate" @reset="resetFilters" />
+                </div>
+
+                <div v-else class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                    <article
+                        v-for="row in items"
+                        :key="row.id"
+                        class="group relative flex flex-col justify-between rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/40 p-4 transition hover:border-blue-400 dark:hover:border-blue-600 hover:bg-white dark:hover:bg-slate-850 hover:shadow-xs"
+                    >
+                        <div>
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="min-w-0">
+                                    <p class="flex items-center gap-2">
+                                        <span class="font-mono text-xs font-bold text-blue-700 dark:text-blue-400" dir="ltr">{{ row.receipt_no }}</span>
+                                        <span v-if="isOverdue(row)" class="rounded bg-amber-100 dark:bg-amber-950/80 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">متأخر</span>
+                                    </p>
+                                    <p class="mt-1 truncate font-bold text-xs text-slate-900 dark:text-white">{{ row.customer?.name || '—' }}</p>
+                                    <a v-if="phoneOf(row)" :href="`tel:${phoneOf(row)}`" class="text-xs font-mono text-slate-500 hover:text-blue-600 dark:hover:text-blue-400" dir="ltr">{{ phoneOf(row) }}</a>
+                                </div>
+                                <StatusControl :row="row" :editable="can('repairs.edit')" :busy="statusBusy === row.id" @change="changeStatus" />
+                            </div>
+
+                            <div class="mt-3 rounded-lg bg-white/70 dark:bg-slate-900/60 p-2 border border-slate-100 dark:border-slate-800">
+                                <p class="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                                    {{ [row.brand, row.model].filter(Boolean).join(' ') || row.device_type }}
+                                </p>
+                                <p class="mt-0.5 line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400">{{ row.reported_issue }}</p>
+                            </div>
+
+                            <div class="mt-3 flex items-baseline justify-between border-t border-slate-100 dark:border-slate-800/80 pt-2.5">
+                                <div>
+                                    <span class="text-[11px] text-slate-500 dark:text-slate-400">التكلفة:</span>
+                                    <span class="ms-1 text-sm font-black tabular-nums text-slate-900 dark:text-white">{{ formatMoney(row.chargeable_cost) }}</span>
+                                </div>
+                                <span v-if="hasMoney(row)" class="rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums" :class="balanceChip(row)">
+                                    {{ balanceLabel(row) }}
+                                </span>
+                            </div>
+
+                            <RepairDetails v-if="expanded === row.id" :row="row" class="mt-3" />
+                        </div>
+
+                        <div class="mt-3 flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-100 dark:border-slate-800/80 pt-2.5 text-xs font-semibold">
+                            <div class="flex items-center gap-1.5">
+                                <button type="button" class="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white" @click="toggleExpand(row.id)">
+                                    {{ expanded === row.id ? 'إخفاء' : 'تفاصيل' }}
+                                </button>
+                                <PrintButton kind="repair" variant="outline" label="إيصال" busy-label="جارٍ..."
+                                    title="طباعة إيصال الاستلام" :load="(paper) => documentsApi.repairReceipt(row.id, paper)" />
+                            </div>
+
+                            <div class="flex items-center gap-1.5">
+                                <button
+                                    v-if="can('repairs.edit') && nextStatus(row.status)"
+                                    type="button"
+                                    class="rounded-lg bg-emerald-600 px-2 py-1 text-[11px] text-white hover:bg-emerald-700 disabled:opacity-40"
+                                    :disabled="statusBusy === row.id"
+                                    @click="changeStatus(row, nextStatus(row.status).value)"
+                                >
+                                    {{ nextStatus(row.status).short }} ←
+                                </button>
+                                <button
+                                    v-if="canSettle"
+                                    type="button"
+                                    class="rounded-lg bg-blue-100 dark:bg-blue-950/80 px-2 py-1 text-[11px] text-blue-700 dark:text-blue-300"
+                                    @click="openSettlement(row)"
+                                >
+                                    {{ row.is_settled ? 'الحساب' : 'قبض' }}
+                                </button>
+                                <button v-if="can('repairs.edit')" type="button" class="text-slate-600 dark:text-slate-300 hover:underline" @click="openEdit(row)">تعديل</button>
+                                <button v-if="can('repairs.delete')" type="button" class="text-red-500 hover:underline" @click="remove(row)">حذف</button>
+                            </div>
+                        </div>
+                    </article>
+                </div>
+            </div>
+
+            <!-- Detailed Mode: Desktop Table and Mobile Cards -->
+            <template v-else>
+                <!-- Desktop table -->
+                <div class="hidden overflow-x-auto lg:block">
                 <table class="w-full text-right text-sm">
                     <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-500">
                         <tr>
@@ -296,6 +384,7 @@
                     </div>
                 </article>
             </div>
+            </template>
 
             <InfiniteScrollFooter
                 :shown="items.length"
@@ -353,11 +442,15 @@ import IntakeDone from '../../components/repairs/RepairIntakeDone.vue';
 import SettlementModal from '../../components/repairs/RepairSettlementModal.vue';
 import EmptyState from '../../components/repairs/RepairsEmptyState.vue';
 import InfiniteScrollFooter from '../../components/ui/InfiniteScrollFooter.vue';
+import DisplayModeToggle from '../../components/ui/DisplayModeToggle.vue';
 import { useInfiniteList } from '../../composables/useInfiniteList';
+import { useDisplayMode } from '../../composables/useDisplayMode';
 import { documentsApi, repairsApi } from '../../services/api';
 import { OPEN_STATUSES, REPAIR_STATUSES, isOpenStatus, nextStatus, repairStatus } from '../../constants/repairStatus';
 import { apiMessage, daysSince, formatMoney, relativeDays } from '../../utils/format';
+import { onOfflineSynced } from '../../composables/useOffline';
 
+const { isSimple, isDetailed } = useDisplayMode();
 const { can } = usePermissions();
 const toast = useToast();
 const route = useRoute();
@@ -555,7 +648,15 @@ function closeModal() {
     intakeDone.value = null;
 }
 
-function onSaved(saved, { created, paymentId } = {}) {
+function onSaved(saved, { created, paymentId, queued, message } = {}) {
+    if (queued) {
+        // No receipt to print until it reaches the server; the clerk prints it
+        // from the list once the connection is back.
+        toast.info(`${message} اطبع الإيصال من القائمة بعد المزامنة.`, { timeout: 8000 });
+        closeModal();
+        return;
+    }
+
     const paid = Number(saved?.paid ?? 0);
 
     if (!created) {
@@ -669,6 +770,10 @@ async function remove(row) {
         toast.error(apiMessage(e, 'تعذّر حذف بلاغ الصيانة'));
     }
 }
+
+onOfflineSynced(({ kinds }) => {
+    if (kinds.includes('repair')) fetchData({ keep: true });
+});
 
 onBeforeUnmount(() => {
     clearTimeout(debounce);

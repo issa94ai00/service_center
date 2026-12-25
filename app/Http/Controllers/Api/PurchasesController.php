@@ -67,7 +67,7 @@ class PurchasesController extends Controller
         $this->authorize('update', $purchase);
         $this->invoices->deleteDraft($purchase);
         $purchase = $this->invoices->savePurchaseDraft(
-            new PurchaseInvoice, $request->validated() + ['supplier_id' => $request->supplier_id ?? $purchase->supplier_id], auth()->id()
+            new PurchaseInvoice, $request->validated() + ['supplier_id' => $request->supplier_id ?? $purchase->supplier_id], auth()->id(), $purchase
         );
         $purchase->load(['supplier', 'items']);
 

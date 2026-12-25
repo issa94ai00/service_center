@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Support\CatalogRules;
+use App\Support\CurrencyRules;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -28,6 +29,7 @@ class RepairSettleRequest extends FormRequest
         return [
             'total' => ['required_without:items', 'nullable', 'numeric', 'min:0', 'max:99999999999'],
             'collect_amount' => ['nullable', 'numeric', 'min:0', 'max:99999999999'],
+            ...CurrencyRules::tendered(),
             'payment_method' => ['sometimes', 'in:CASH,BANK,OTHER'],
             'notes' => ['nullable', 'string', 'max:255'],
             'delivered_at' => ['nullable', 'date_format:Y-m-d\TH:i'],
@@ -89,6 +91,7 @@ class RepairSettleRequest extends FormRequest
             'commission_rate.min' => 'نسبة الخبير يجب أن تكون بين ٠ و ١٠٠.',
             'commission_rate.max' => 'نسبة الخبير يجب أن تكون بين ٠ و ١٠٠.',
             ...CatalogRules::messages(),
+            ...CurrencyRules::messages(),
             'items.*.material_id.required_if' => 'اختر قطعة الغيار من المخزون.',
             'items.*.quantity.required' => 'أدخل كمية السطر.',
             'items.*.quantity.gt' => 'كمية السطر يجب أن تكون أكبر من صفر.',

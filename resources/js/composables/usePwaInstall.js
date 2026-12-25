@@ -46,7 +46,11 @@ export function initPwa() {
     });
 
     if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('/sw.js').catch(() => {});
+            // Keep the offline copy of the app in step with the build just loaded.
+            navigator.serviceWorker.ready.then((registration) => registration.active?.postMessage({ type: 'precache' }));
+        });
     }
 }
 

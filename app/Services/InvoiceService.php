@@ -11,6 +11,7 @@ use App\Enums\TransactionType;
 use App\Exceptions\BusinessRuleException;
 use App\Exceptions\DocumentLockedException;
 use App\Exceptions\InsufficientStockException;
+use App\Models\Currency;
 use App\Models\CustomerTransaction;
 use App\Models\Material;
 use App\Models\PurchaseInvoice;
@@ -30,32 +31,40 @@ class InvoiceService
         private readonly NumberingService $numbers,
         private readonly PaymentService $payments,
         private readonly MaterialCostService $costs,
+        private readonly CurrencyService $currencies,
     ) {}
 
     /**
      * Persist a draft purchase invoice with its items (draft only).
      */
-    public function savePurchaseDraft(PurchaseInvoice $invoice, array $data, int $userId): PurchaseInvoice
+    /**
+     * `$previous` is the draft being replaced when an edit saves afresh: it
+     * keeps that draft's currency and rate unless the request changes them.
+     */
+    public function savePurchaseDraft(PurchaseInvoice $invoice, array $data, int $userId, ?PurchaseInvoice $previous = null): PurchaseInvoice
     {
         // The invoice row and its items are two tables: without a transaction a
         // failure part-way through syncItems() leaves a headless invoice behind.
-        return DB::transaction(function () use ($invoice, $data, $userId) {
+        return DB::transaction(function () use ($invoice, $data, $userId, $previous) {
+            $this->fillCurrency($invoice, $data, $previous);
             $invoice->fill($this->draftPayload($data, $userId));
-            $this->fillDraftTotals($invoice, $data);
+            $lines = $this->fillDraftTotals($invoice, $data);
             $invoice->save();
 
-            return $this->syncItems($invoice, $data['items']);
+            return $this->syncItems($invoice, $data['items'], $lines);
         });
     }
 
-    public function saveSalesDraft(SalesInvoice $invoice, array $data, int $userId): SalesInvoice
+    /** @see savePurchaseDraft() for `$previous`. */
+    public function saveSalesDraft(SalesInvoice $invoice, array $data, int $userId, ?SalesInvoice $previous = null): SalesInvoice
     {
-        return DB::transaction(function () use ($invoice, $data, $userId) {
+        return DB::transaction(function () use ($invoice, $data, $userId, $previous) {
+            $this->fillCurrency($invoice, $data, $previous);
             $invoice->fill($this->draftPayload($data, $userId));
-            $this->fillDraftTotals($invoice, $data);
+            $lines = $this->fillDraftTotals($invoice, $data);
             $invoice->save();
 
-            return $this->syncItems($invoice, $data['items']);
+            return $this->syncItems($invoice, $data['items'], $lines);
         });
     }
 
@@ -67,13 +76,16 @@ class InvoiceService
             $this->assertStatus($invoice, DocumentStatus::DRAFT);
 
             $invoice->load('items');
-            $totals = $this->recomputeTotals($invoice->items, $invoice->discount_type->value, (string) $invoice->discount_value);
+            $totals = $this->recomputeTotals($invoice);
 
             $invoiceNo = $this->numbers->next('PURCHASE_INVOICE');
             $invoice->invoice_no = $invoiceNo;
             $invoice->subtotal = $totals['subtotal'];
             $invoice->discount_amount = $totals['discount_amount'];
             $invoice->total = $totals['total'];
+            $invoice->currency_subtotal = $totals['currency_subtotal'];
+            $invoice->currency_discount_amount = $totals['currency_discount_amount'];
+            $invoice->currency_total = $totals['currency_total'];
             $invoice->paid_amount = '0.00';
             $invoice->remaining = $totals['total'];
             $invoice->status = DocumentStatus::POSTED;
@@ -144,7 +156,7 @@ class InvoiceService
                 }
             }
 
-            $totals = $this->recomputeTotals($invoice->items, $invoice->discount_type->value, (string) $invoice->discount_value);
+            $totals = $this->recomputeTotals($invoice);
 
             // An invoice issued from a repair settlement numbers itself on the
             // repair series, so it is never confused with counter sales.
@@ -160,6 +172,9 @@ class InvoiceService
             $invoice->subtotal = $totals['subtotal'];
             $invoice->discount_amount = $totals['discount_amount'];
             $invoice->total = $totals['total'];
+            $invoice->currency_subtotal = $totals['currency_subtotal'];
+            $invoice->currency_discount_amount = $totals['currency_discount_amount'];
+            $invoice->currency_total = $totals['currency_total'];
             $invoice->paid_amount = '0.00';
             $invoice->remaining = $totals['total'];
             $invoice->status = DocumentStatus::POSTED;
@@ -385,32 +400,87 @@ class InvoiceService
         };
     }
 
-    protected function fillDraftTotals(PurchaseInvoice|SalesInvoice $invoice, array $data): void
+    /**
+     * The currency and rate a draft is priced in, set before its totals.
+     */
+    protected function fillCurrency(PurchaseInvoice|SalesInvoice $invoice, array $data, PurchaseInvoice|SalesInvoice|null $previous): void
     {
-        $totals = $this->computeRawTotals(
+        $resolved = $this->currencies->forDocument($data, $previous ?? ($invoice->exists ? $invoice : null));
+
+        $invoice->currency_code = $resolved['currency_code'];
+        $invoice->exchange_rate = $resolved['exchange_rate'];
+    }
+
+    /**
+     * @return array<int, array<string, ?string>> the priced lines, for syncItems()
+     */
+    protected function fillDraftTotals(PurchaseInvoice|SalesInvoice $invoice, array $data): array
+    {
+        $priced = $this->price(
             $data['items'],
             $data['discount_type'] ?? 'NONE',
             (string) ($data['discount_value'] ?? 0),
+            $invoice,
         );
 
-        $invoice->subtotal = $totals['subtotal'];
-        $invoice->discount_amount = $totals['discount_amount'];
-        $invoice->total = $totals['total'];
+        $invoice->fill($priced['totals']);
         $invoice->paid_amount = '0.00';
-        $invoice->remaining = $totals['total'];
+        $invoice->remaining = $priced['totals']['total'];
+
+        return $priced['lines'];
     }
 
-    protected function computeRawTotals(array $items, string $discountType, string $discountValue): array
+    /**
+     * Price an invoice's lines and totals.
+     *
+     * `$items` carry unit_price and discount_amount in the invoice's own
+     * currency. A USD invoice is priced as it always was. An invoice in another
+     * currency is priced in that currency first — what the customer agreed to —
+     * and each USD figure is converted from its foreign one: line by line for
+     * the lines, and the total from the foreign total, so paying the exact
+     * foreign total settles the invoice. The invoice discount in USD is
+     * whatever separates the converted subtotal from the converted total.
+     *
+     * @param  iterable<int, array{unit_price: mixed, quantity: mixed, discount_amount?: mixed}>  $items
+     * @return array{lines: array<int, array<string, ?string>>, totals: array<string, ?string>}
+     */
+    protected function price(iterable $items, string $discountType, string $discountValue, PurchaseInvoice|SalesInvoice $invoice): array
     {
+        $foreign = $invoice->currency_code && $invoice->currency_code !== Currency::BASE;
+        $rate = (string) $invoice->exchange_rate;
+        $usd = fn (Money $amount): string => $this->currencies->toBase($amount->toDecimal(), $rate);
+
         $subtotal = Money::zero();
+        $lines = [];
+
         foreach ($items as $raw) {
-            $lineTotal = Money::fromDecimal($raw['unit_price'])
-                ->multiplyBy($raw['quantity'])
-                ->subtract(Money::fromDecimal($raw['discount_amount'] ?? 0));
+            $unit = Money::fromDecimal($raw['unit_price']);
+            $discount = Money::fromDecimal($raw['discount_amount'] ?? 0);
+            $lineTotal = $unit->multiplyBy($raw['quantity'])->subtract($discount);
+
             if ($lineTotal->isNegative()) {
                 throw new BusinessRuleException(__('Line total cannot be negative.'), 'items');
             }
+
             $subtotal = $subtotal->add($lineTotal);
+
+            $lines[] = $foreign
+                ? [
+                    'unit_price' => $usd($unit),
+                    'discount_amount' => $usd($discount),
+                    'line_total' => $usd($lineTotal),
+                    'currency_unit_price' => $unit->toDecimal(),
+                    'currency_discount_amount' => $discount->toDecimal(),
+                    'currency_line_total' => $lineTotal->toDecimal(),
+                ]
+                : [
+                    'unit_price' => (string) $raw['unit_price'],
+                    'discount_amount' => (string) ($raw['discount_amount'] ?? 0),
+                    'line_total' => $lineTotal->toDecimal(),
+                    'currency_unit_price' => null,
+                    'currency_discount_amount' => null,
+                    'currency_line_total' => null,
+                ];
         }
 
         $discountAmount = match (strtoupper($discountType)) {
@@ -423,14 +493,36 @@ class InvoiceService
             throw new BusinessRuleException(__('Discount cannot exceed subtotal.'), 'discount_value');
         }
 
-        return [
-            'subtotal' => $subtotal->toDecimal(),
-            'discount_amount' => $discountAmount->toDecimal(),
-            'total' => $subtotal->subtract($discountAmount)->toDecimal(),
-        ];
+        $total = $subtotal->subtract($discountAmount);
+
+        if (! $foreign) {
+            return ['lines' => $lines, 'totals' => [
+                'subtotal' => $subtotal->toDecimal(),
+                'discount_amount' => $discountAmount->toDecimal(),
+                'total' => $total->toDecimal(),
+                'currency_subtotal' => null,
+                'currency_discount_amount' => null,
+                'currency_total' => null,
+            ]];
+        }
+
+        $subtotalUsd = Money::fromDecimal($usd($subtotal));
+        $totalUsd = Money::fromDecimal($usd($total));
+
+        return ['lines' => $lines, 'totals' => [
+            'subtotal' => $subtotalUsd->toDecimal(),
+            'discount_amount' => $subtotalUsd->subtract($totalUsd)->toDecimal(),
+            'total' => $totalUsd->toDecimal(),
+            'currency_subtotal' => $subtotal->toDecimal(),
+            'currency_discount_amount' => $discountAmount->toDecimal(),
+            'currency_total' => $total->toDecimal(),
+        ]];
     }
 
-    protected function syncItems(PurchaseInvoice|SalesInvoice $invoice, array $items): PurchaseInvoice|SalesInvoice
+    /**
+     * @param  array<int, array<string, ?string>>  $priced  from price(), one per item
+     */
+    protected function syncItems(PurchaseInvoice|SalesInvoice $invoice, array $items, array $priced): PurchaseInvoice|SalesInvoice
     {
         foreach (array_values($items) as $index => $raw) {
             $unitId = $raw['unit_id'] ?? null;
@@ -448,19 +540,9 @@ class InvoiceService
                 'description' => $raw['description'] ?? null,
                 'unit_id' => $raw['unit_id'] ?? $unitId,
                 'quantity' => $raw['quantity'],
-                'unit_price' => $raw['unit_price'],
-                'discount_amount' => $raw['discount_amount'] ?? 0,
+                ...$priced[$index],
                 'sort' => $index,
             ];
-
-            $lineTotal = Money::fromDecimal($raw['unit_price'])
-                ->multiplyBy($raw['quantity'])
-                ->subtract(Money::fromDecimal($raw['discount_amount'] ?? 0));
-
-            if ($lineTotal->isNegative()) {
-                throw new BusinessRuleException(__('Line total cannot be negative.'), 'items');
-            }
-            $common['line_total'] = $lineTotal->toDecimal();
 
             $payload = collect($common)->union(match (true) {
                 $invoice instanceof PurchaseInvoice => [
@@ -487,10 +569,9 @@ class InvoiceService
 
     protected function purchaseUnitCost(PurchaseInvoiceItem $item): string
     {
-        $netCents = Money::fromDecimal($item->unit_price)
-            ->multiplyBy($item->quantity)
-            ->subtract(Money::fromDecimal($item->discount_amount))
-            ->toCents();
+        // The stored line total, not price × quantity: on an invoice priced in
+        // another currency the line was converted as a whole.
+        $netCents = Money::fromDecimal($item->line_total)->toCents();
 
         $quantity = (float) $item->quantity;
 
@@ -512,34 +593,23 @@ class InvoiceService
         return (string) $material->cost_price;
     }
 
-    protected function recomputeTotals($items, string $discountType, string $discountValue): array
+    /**
+     * The totals a draft posts with, re-priced from its saved lines — in its
+     * own currency when it has one, at the rate the draft was saved at.
+     *
+     * @return array<string, ?string>
+     */
+    protected function recomputeTotals(PurchaseInvoice|SalesInvoice $invoice): array
     {
-        $subtotal = Money::zero();
-        foreach ($items as $item) {
-            $lineTotal = Money::fromDecimal($item->unit_price)
-                ->multiplyBy($item->quantity)
-                ->subtract(Money::fromDecimal($item->discount_amount));
-            if ($lineTotal->isNegative()) {
-                throw new BusinessRuleException(__('Line total cannot be negative.'), 'items');
-            }
-            $subtotal = $subtotal->add($lineTotal);
-        }
+        $foreign = $invoice->currency_code && $invoice->currency_code !== Currency::BASE;
 
-        $discountAmount = match (strtoupper($discountType)) {
-            'PERCENT' => $subtotal->percentage($discountValue),
-            'FIXED' => Money::fromDecimal($discountValue),
-            default => Money::zero(),
-        };
+        $lines = $invoice->items->map(fn ($item) => [
+            'unit_price' => $foreign ? $item->currency_unit_price : $item->unit_price,
+            'discount_amount' => $foreign ? $item->currency_discount_amount : $item->discount_amount,
+            'quantity' => $item->quantity,
+        ]);
 
-        if ($discountAmount->isNegative() || $discountAmount->toCents() > $subtotal->toCents()) {
-            throw new BusinessRuleException(__('Discount cannot exceed subtotal.'), 'discount_value');
-        }
-
-        return [
-            'subtotal' => $subtotal->toDecimal(),
-            'discount_amount' => $discountAmount->toDecimal(),
-            'total' => $subtotal->subtract($discountAmount)->toDecimal(),
-        ];
+        return $this->price($lines, $invoice->discount_type->value, (string) $invoice->discount_value, $invoice)['totals'];
     }
 
     protected function createMovement(

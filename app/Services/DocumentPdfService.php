@@ -52,14 +52,16 @@ class DocumentPdfService
         // quotes that receipt's number rather than looking like a shop sale.
         $repair = $invoice->repair;
 
+        $doc = $this->invoiceCurrency($invoice);
+
         $lines = $invoice->items->map(fn ($item) => [
             'description' => $item->description
                 ?: ($item->service?->name ?? $item->material?->name ?? '—'),
             'kind' => $item->line_type->value === 'SERVICE' ? 'خدمة' : 'مادة',
             'unit' => $item->unit?->name_ar,
             'quantity' => $this->quantity($item->quantity),
-            'unit_price' => $this->money($item->unit_price),
-            'line_total' => $this->money($item->line_total),
+            'unit_price' => $this->lineMoney($doc, $item->unit_price, $item->currency_unit_price),
+            'line_total' => $this->lineMoney($doc, $item->line_total, $item->currency_line_total),
         ]);
 
         return $this->document(PrintSettings::INVOICE, 'invoice', $paper, [
@@ -89,13 +91,15 @@ class DocumentPdfService
     {
         $invoice->load(['supplier', 'items.material', 'items.unit']);
 
+        $doc = $this->invoiceCurrency($invoice);
+
         $lines = $invoice->items->map(fn ($item) => [
             'description' => $item->description ?: ($item->material?->name ?? '—'),
             'kind' => 'مادة',
             'unit' => $item->unit?->name_ar,
             'quantity' => $this->quantity($item->quantity),
-            'unit_price' => $this->money($item->unit_price),
-            'line_total' => $this->money($item->line_total),
+            'unit_price' => $this->lineMoney($doc, $item->unit_price, $item->currency_unit_price),
+            'line_total' => $this->lineMoney($doc, $item->line_total, $item->currency_line_total),
         ]);
 
         return $this->document(PrintSettings::INVOICE, 'invoice', $paper, [
@@ -361,6 +365,18 @@ class DocumentPdfService
             'money' => fn ($value) => $this->money($value),
             'rowLimit' => self::STATEMENT_ROW_LIMIT,
             'truncated' => count($statement['rows']) >= self::STATEMENT_ROW_LIMIT,
+            // The balance in each "show on invoices" currency at today's rate,
+            // for a customer who settles in SYP. Reference only.
+            'equivalents' => $this->currencies
+                ->equivalents(Money::fromDecimal(abs($balance))->toDecimal())
+                ->filter(fn (array $e) => bccomp($e['amount'], '0', $e['decimals']) > 0)
+                ->map(fn (array $e) => [
+                    'name' => $e['name'],
+                    'symbol' => $e['symbol'],
+                    'rate' => $this->rate($e['rate']),
+                    'amount' => number_format((float) $e['amount'], $e['decimals'], '.', ','),
+                ])
+                ->values(),
             'balanceHint' => match (true) {
                 $balance > 0 => $owed,
                 $balance < 0 => $prepaid,
@@ -391,9 +407,12 @@ class DocumentPdfService
      */
     protected function invoiceTotals($invoice): array
     {
+        $doc = $this->invoiceCurrency($invoice);
+
         // The books are in USD; a customer paying in SYP wants the figure in
         // SYP too. Each currency flagged "show on invoices" gets a line at
-        // today's rate — for reference only, nothing is stored.
+        // today's rate — for reference only, nothing is stored. The invoice's
+        // own currency is left out: its figures are already the invoice's.
         $remaining = (string) Money::fromDecimal($invoice->remaining)->toDecimal();
         $hasRemaining = bccomp($remaining, '0', 2) > 0
             && bccomp($remaining, (string) Money::fromDecimal($invoice->total)->toDecimal(), 2) !== 0;
@@ -401,6 +420,7 @@ class DocumentPdfService
 
         $equivalents = $this->currencies
             ->equivalents((string) Money::fromDecimal($invoice->total)->toDecimal())
+            ->reject(fn (array $e) => $e['code'] === $doc?->code)
             ->map(fn (array $e) => [
                 'symbol' => $e['symbol'],
                 'name' => $e['name'],
@@ -409,17 +429,50 @@ class DocumentPdfService
                 'remaining' => $hasRemaining
                     ? number_format((float) $remainingIn[$e['code']]['amount'], $e['decimals'], '.', ',')
                     : null,
-            ]);
+            ])
+            ->values();
+
+        $inDoc = fn ($usd, $foreign) => $doc ? $this->foreignMoney($foreign, $doc->decimals) : $this->money($usd);
 
         return [
             'equivalents' => $equivalents,
-            'subtotal' => $this->money($invoice->subtotal),
-            'discount' => $this->money($invoice->discount_amount),
+            // Priced in another currency: lines, subtotal, discount and total
+            // print in it; what the books hold follows in USD.
+            'doc' => $doc ? [
+                'symbol' => $doc->symbol,
+                'name' => $doc->name,
+                'rate' => $this->rate((string) $invoice->exchange_rate),
+                'total_usd' => $this->money($invoice->total),
+            ] : null,
+            'subtotal' => $inDoc($invoice->subtotal, $invoice->currency_subtotal),
+            'discount' => $inDoc($invoice->discount_amount, $invoice->currency_discount_amount),
             'has_discount' => (float) $invoice->discount_amount > 0,
-            'total' => $this->money($invoice->total),
+            'total' => $inDoc($invoice->total, $invoice->currency_total),
             'paid' => $this->money($invoice->paid_amount),
             'remaining' => $this->money($invoice->remaining),
         ];
+    }
+
+    /** The currency an invoice was priced in, or null for plain USD. */
+    protected function invoiceCurrency(SalesInvoice|PurchaseInvoice $invoice): ?Currency
+    {
+        if (! $invoice->currency_code || $invoice->currency_code === Currency::BASE) {
+            return null;
+        }
+
+        return Currency::query()->where('code', $invoice->currency_code)->first()
+            ?? new Currency(['code' => $invoice->currency_code, 'name' => $invoice->currency_code, 'symbol' => $invoice->currency_code, 'decimals' => 2]);
+    }
+
+    /** A line amount in the invoice's own currency. */
+    protected function lineMoney(?Currency $doc, mixed $usd, mixed $foreign): string
+    {
+        return $doc && $foreign !== null ? $this->foreignMoney($foreign, $doc->decimals) : $this->money($usd);
+    }
+
+    protected function foreignMoney(mixed $value, int $decimals): string
+    {
+        return number_format((float) $value, $decimals, '.', ',');
     }
 
     /**

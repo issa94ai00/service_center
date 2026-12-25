@@ -28,6 +28,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'permission' => CheckPermission::class,
             'active' => EnsureUserIsActive::class,
             'feature' => CheckFeature::class,
+            'idempotent' => \App\Http\Middleware\Idempotent::class,
             'master' => \App\Http\Middleware\EnsureIsMaster::class,
         ]);
 

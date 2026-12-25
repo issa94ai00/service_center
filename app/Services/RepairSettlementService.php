@@ -37,6 +37,7 @@ class RepairSettlementService
     public function __construct(
         private readonly PaymentService $payments,
         private readonly InvoiceService $invoices,
+        private readonly CurrencyService $currencies,
     ) {}
 
     /**
@@ -132,7 +133,10 @@ class RepairSettlementService
      * against the settlement invoice, so "the customer came back and paid the
      * rest" needs no trip through the payments screen.
      *
-     * @param  array{amount: string|float, payment_method?: string, payment_date?: string, notes?: ?string}  $data
+     * Money handed over in another currency comes as currency_code and
+     * currency_amount instead of `amount`; see CurrencyService::tendered().
+     *
+     * @param  array{amount?: string|float, currency_code?: ?string, currency_amount?: string|float|null, exchange_rate?: string|float|null, payment_method?: string, payment_date?: string, notes?: ?string}  $data
      */
     public function deposit(Repair $repair, array $data, int $userId): Payment
     {
@@ -143,7 +147,8 @@ class RepairSettlementService
                 throw new BusinessRuleException(__('لا يمكن تحصيل مبلغ على بلاغ ملغي.'));
             }
 
-            $amount = Money::fromDecimal($data['amount']);
+            $tender = $this->currencies->tendered($data);
+            $amount = Money::fromDecimal($tender['amount']);
             if ($amount->isZero() || $amount->isNegative()) {
                 throw new BusinessRuleException(__('المبلغ يجب أن يكون أكبر من صفر.'), 'amount');
             }
@@ -169,6 +174,7 @@ class RepairSettlementService
                 'customer_id' => $repair->customer_id,
                 'repair_id' => $repair->id,
                 'amount' => $amount->toDecimal(),
+                ...$tender['currency'],
                 'payment_method' => $data['payment_method'] ?? 'CASH',
                 'payment_date' => $data['payment_date'] ?? now()->toDateString(),
                 'notes' => $data['notes'] ?? $this->defaultNote($repair, $invoice !== null),
@@ -214,9 +220,10 @@ class RepairSettlementService
                 $invoice->refresh();
             }
 
-            $collect = Money::fromDecimal($data['collect_amount'] ?? 0);
+            $tender = $this->currencies->tendered($data, 'collect_amount');
+            $collect = Money::fromDecimal($tender['amount']);
             if (! $collect->isZero()) {
-                $this->collectOnSettlement($repair, $invoice, $collect, $data, $userId);
+                $this->collectOnSettlement($repair, $invoice, $collect, $tender['currency'], $data, $userId);
             }
 
             // A device already handed over (status moved by hand, settled
@@ -454,7 +461,7 @@ class RepairSettlementService
     /**
      * The money handed over at the counter as the device leaves.
      */
-    protected function collectOnSettlement(Repair $repair, ?SalesInvoice $invoice, Money $collect, array $data, int $userId): void
+    protected function collectOnSettlement(Repair $repair, ?SalesInvoice $invoice, Money $collect, array $currency, array $data, int $userId): void
     {
         if ($collect->isNegative()) {
             throw new BusinessRuleException(__('المبلغ المحصَّل لا يمكن أن يكون سالباً.'), 'collect_amount');
@@ -477,6 +484,7 @@ class RepairSettlementService
             'customer_id' => $repair->customer_id,
             'repair_id' => $repair->id,
             'amount' => $collect->toDecimal(),
+            ...$currency,
             'payment_method' => $data['payment_method'] ?? 'CASH',
             'payment_date' => now()->toDateString(),
             'notes' => __('تسديد عند تسليم بلاغ الصيانة :no', ['no' => $repair->receipt_no]),

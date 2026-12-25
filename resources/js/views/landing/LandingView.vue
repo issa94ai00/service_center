@@ -9,7 +9,7 @@
         >
             <div class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:h-[72px] lg:px-8">
                 <a href="#top" class="flex min-w-0 items-center gap-2.5 rounded-xl focus-ring" @click="menuOpen = false">
-                    <img :src="LOGO" alt="" class="h-9 w-9 shrink-0 rounded-xl shadow-sm ring-1 ring-slate-900/10 dark:ring-white/15" />
+                    <img :src="LOGO" alt="DamaTech" class="h-10 w-10 shrink-0 object-contain" />
                     <span class="truncate text-[15px] font-bold text-slate-950 dark:text-white" :class="pastHero && !menuOpen ? 'max-sm:sr-only' : ''">{{ t.brand.name }}</span>
                 </a>
 
@@ -209,7 +209,7 @@
                             <div class="flex">
                                 <!-- Sidebar -->
                                 <div class="hidden w-14 shrink-0 flex-col items-center gap-2 border-e border-slate-200 bg-slate-50/70 py-4 sm:flex dark:border-white/10 dark:bg-slate-950/40" aria-hidden="true">
-                                    <img :src="LOGO" alt="" class="mb-2 h-8 w-8 rounded-lg" />
+                                    <img :src="LOGO" alt="DamaTech" class="mb-2 h-9 w-9 object-contain" />
                                     <span
                                         v-for="(icon, i) in ['grid', 'wrench', 'receipt', 'package', 'wallet', 'chart']"
                                         :key="icon"
@@ -497,7 +497,7 @@
             <div class="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-12 lg:px-8">
                 <div class="md:col-span-6">
                     <div class="flex items-center gap-2.5">
-                        <img :src="LOGO" alt="" class="h-9 w-9 rounded-xl" />
+                        <img :src="LOGO" alt="DamaTech" class="h-10 w-10 object-contain" />
                         <span class="font-bold text-slate-950 dark:text-white">{{ t.brand.name }}</span>
                     </div>
                     <p class="mt-4 max-w-sm text-sm leading-6 text-slate-500 dark:text-slate-400">{{ t.brand.tagline }}</p>
@@ -542,7 +542,7 @@ import heroPhoto from '../../../images/hero-repair.webp';
 const { isDark, toggleTheme } = useTheme();
 const { t, toggleLocale } = useI18n();
 
-const LOGO = '/icons/icon-192.png';
+const LOGO = '/logo-dark.png';
 const currentYear = new Date().getFullYear();
 const signup = tenancy.signup;
 

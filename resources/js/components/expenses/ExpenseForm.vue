@@ -346,7 +346,7 @@ async function submit(again = false) {
             ? await expensesApi.update(props.expense.id, payload())
             : await expensesApi.store(payload());
 
-        emit('saved', { expense: data.data, message: data.message, again });
+        emit('saved', { expense: data.data, message: data.message, again, queued: Boolean(data.queued) });
 
         if (!isEdit.value && again) {
             // الباب والطريقة والتاريخ تبقى: من يُدخل فواتير الشهر يُدخلها

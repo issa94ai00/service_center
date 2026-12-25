@@ -2,6 +2,11 @@
      which party column is shown. --}}
 @extends('pdf.layout')
 
+@php
+    // A document priced in another currency prints its lines and totals in it.
+    $docCurrency = $totals['doc']['symbol'] ?? $company['currency'];
+@endphp
+
 @section('title', $labels['title'])
 @section('document_no', $invoice->invoice_no ?? '—')
 
@@ -36,7 +41,7 @@
                 @if($dueDate)
                     <tr><td class="label">الاستحقاق</td><td class="ltr" style="text-align:right;">{{ $dueDate }}</td></tr>
                 @endif
-                <tr><td class="label">العملة</td><td>{{ $company['currency'] }}</td></tr>
+                <tr><td class="label">العملة</td><td>{{ $totals['doc']['name'] ?? $company['currency'] }}</td></tr>
                 @if($invoice->posted_at)
                     <tr><td class="label">تاريخ الاعتماد</td><td class="ltr" style="text-align:right;">{{ $invoice->posted_at->format('Y-m-d') }}</td></tr>
                 @endif
@@ -73,8 +78,8 @@
                 @if($showKind)<td>{{ $line['kind'] }}</td>@endif
                 <td>{{ $line['unit'] ?? '—' }}</td>
                 <td class="num">{{ $line['quantity'] }}</td>
-                <td class="num">{{ $line['unit_price'] }} {{ $company['currency'] }}</td>
-                <td class="num">{{ $line['line_total'] }} {{ $company['currency'] }}</td>
+                <td class="num">{{ $line['unit_price'] }} {{ $docCurrency }}</td>
+                <td class="num">{{ $line['line_total'] }} {{ $docCurrency }}</td>
             </tr>
         @empty
             <tr><td colspan="{{ $showKind ? 7 : 6 }}" style="text-align:center;color:#888;padding:6mm;">لا توجد بنود</td></tr>
@@ -98,18 +103,24 @@
             <table class="totals" width="100%">
                 <tr>
                     <td class="label">المجموع قبل الخصم</td>
-                    <td class="value">{{ $totals['subtotal'] }} {{ $company['currency'] }}</td>
+                    <td class="value">{{ $totals['subtotal'] }} {{ $docCurrency }}</td>
                 </tr>
                 @if($totals['has_discount'])
                     <tr>
                         <td class="label">الخصم</td>
-                        <td class="value">{{ $totals['discount'] }} {{ $company['currency'] }}</td>
+                        <td class="value">{{ $totals['discount'] }} {{ $docCurrency }}</td>
                     </tr>
                 @endif
                 <tr class="grand">
                     <td class="label">الإجمالي</td>
-                    <td class="value">{{ $totals['total'] }} {{ $company['currency'] }}</td>
+                    <td class="value">{{ $totals['total'] }} {{ $docCurrency }}</td>
                 </tr>
+                @if($totals['doc'])
+                    <tr>
+                        <td class="label">يعادل (1 {{ $company['currency'] }} = {{ $totals['doc']['rate'] }} {{ $docCurrency }})</td>
+                        <td class="value">{{ $totals['doc']['total_usd'] }} {{ $company['currency'] }}</td>
+                    </tr>
+                @endif
                 <tr>
                     <td class="label">المدفوع</td>
                     <td class="value">{{ $totals['paid'] }} {{ $company['currency'] }}</td>

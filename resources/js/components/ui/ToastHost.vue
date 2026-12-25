@@ -1,6 +1,8 @@
 <template>
     <Teleport to="body">
-        <div class="pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex flex-col items-center gap-2 p-4 sm:items-start sm:p-6">
+        <div
+            class="pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex flex-col items-center gap-2 px-4 pt-4 pb-[calc(1rem_+_var(--app-bottom-bar,0px))] sm:items-start sm:px-6 sm:pt-6 sm:pb-[calc(1.5rem_+_var(--app-bottom-bar,0px))]"
+        >
             <TransitionGroup
                 enter-active-class="transition duration-200 ease-out"
                 enter-from-class="translate-y-2 opacity-0"
